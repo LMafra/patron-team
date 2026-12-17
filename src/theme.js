@@ -2,8 +2,8 @@
 
 export const THEME_STORAGE_KEY = 'arjen-theme';
 
-export const THEME_COLOR_LIGHT = '#1a7f37';
-export const THEME_COLOR_DARK = '#0f2918';
+export const THEME_COLOR_LIGHT = '#1d4e89';
+export const THEME_COLOR_DARK = '#202020';
 
 export function getInitialTheme() {
   try {
