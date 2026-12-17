@@ -1,9 +1,4 @@
 export const appSelectors = {
-  login: {
-    username: '#login-user',
-    password: '#login-pass',
-    submit: 'button:has-text("Entrar")',
-  },
   tabs: {
     queue: '[data-testid="tab-queue"]',
     round: '[data-testid="tab-round"]',

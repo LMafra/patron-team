@@ -360,6 +360,86 @@ export async function updatePlayerName(playerId, name) {
   return updatePlayerProfile(playerId, { name });
 }
 
+function rosterFlags(record) {
+  const goalkeeperOnly = Boolean(record.goalkeeperOnly);
+  return {
+    goalkeeperOnly,
+    preferGoalkeeper: Boolean(record.preferGoalkeeper || goalkeeperOnly),
+  };
+}
+
+/** Insere o jogador vindo da nuvem. Se o id já existe, mantém a fila local. */
+export async function ensurePlayerRecord(record) {
+  const id = typeof record?.id === 'string' ? record.id.trim() : '';
+  const name = typeof record?.name === 'string' ? record.name.trim() : '';
+  if (!id || !name) throw new Error('Jogador sem id ou nome.');
+  const flags = rosterFlags(record);
+  const db = await openDB();
+  const tx = db.transaction('players', 'readwrite');
+  const store = tx.objectStore('players');
+  return new Promise((resolve, reject) => {
+    const getRequest = store.get(id);
+    getRequest.onsuccess = () => {
+      if (getRequest.result) return;
+      store.add({
+        id,
+        name,
+        status: 'available',
+        joinedAt: record.joinedAt || new Date().toISOString(),
+        goals: 0,
+        assists: 0,
+        ...flags,
+      });
+    };
+    getRequest.onerror = () => reject(getRequest.error);
+    tx.oncomplete = () => {
+      notifyChange('player_ensured');
+      resolve();
+    };
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+/** Atualiza nome e função pelo id, ou cria o jogador. Não mexe em gols nem status. */
+export async function upsertRosterPlayer(record) {
+  const id = typeof record?.id === 'string' ? record.id.trim() : '';
+  const name = typeof record?.name === 'string' ? record.name.trim() : '';
+  if (!id || !name) throw new Error('Jogador sem id ou nome.');
+  const flags = rosterFlags(record);
+  const db = await openDB();
+  const tx = db.transaction('players', 'readwrite');
+  const store = tx.objectStore('players');
+  return new Promise((resolve, reject) => {
+    const getRequest = store.get(id);
+    getRequest.onsuccess = () => {
+      const existing = getRequest.result;
+      if (existing) {
+        existing.name = name;
+        existing.goalkeeperOnly = flags.goalkeeperOnly;
+        existing.preferGoalkeeper = flags.preferGoalkeeper;
+        if (record.joinedAt) existing.joinedAt = record.joinedAt;
+        store.put(existing);
+        return;
+      }
+      store.add({
+        id,
+        name,
+        status: 'available',
+        joinedAt: record.joinedAt || new Date().toISOString(),
+        goals: 0,
+        assists: 0,
+        ...flags,
+      });
+    };
+    getRequest.onerror = () => reject(getRequest.error);
+    tx.oncomplete = () => {
+      notifyChange('player_upserted');
+      resolve();
+    };
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
 /**
  * Persist nova ordem da fila (aba "Fila de Jogadores", sem só-goleiro).
  * Reescreve joinedAt em sequência preservando posições relativas dos cadastros só-goleiro

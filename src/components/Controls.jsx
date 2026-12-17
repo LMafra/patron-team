@@ -16,6 +16,9 @@ export default function Controls({
   onScheduleSuggested,
   onExport,
   onImport,
+  onExportPlayers,
+  onImportPlayers,
+  onRegisterPelada,
   onRunMaintenance,
   activeRoundId,
   teamSize,
@@ -33,6 +36,7 @@ export default function Controls({
   const [playerName, setPlayerName] = useState('');
   const [addAsGoalkeeperOnly, setAddAsGoalkeeperOnly] = useState(false);
   const fileInputRef = useRef(null);
+  const rosterInputRef = useRef(null);
   const [minDraft, setMinDraft] = useState('10');
 
   useEffect(() => {
@@ -60,6 +64,21 @@ export default function Controls({
       try {
         const json = JSON.parse(event.target.result);
         onImport(json);
+      } catch {
+        alert('Erro ao ler arquivo JSON. Verifique o formato.');
+      }
+    };
+    reader.readAsText(file);
+    e.target.value = '';
+  };
+
+  const handleRosterFile = (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      try {
+        onImportPlayers(JSON.parse(event.target.result));
       } catch {
         alert('Erro ao ler arquivo JSON. Verifique o formato.');
       }
@@ -322,6 +341,37 @@ export default function Controls({
             accept=".json"
             style={{ display: 'none' }}
             onChange={handleImportFile}
+          />
+          <button
+            type="button"
+            onClick={onExportPlayers}
+            className="btn btn-outline"
+            data-testid="export-players-button"
+          >
+            Baixar jogadores
+          </button>
+          <button
+            type="button"
+            onClick={() => rosterInputRef.current?.click()}
+            className="btn btn-outline"
+            data-testid="import-players-button"
+          >
+            Enviar jogadores
+          </button>
+          <button
+            type="button"
+            onClick={onRegisterPelada}
+            className="btn btn-outline"
+            data-testid="register-pelada-button"
+          >
+            Registrar quem jogou
+          </button>
+          <input
+            ref={rosterInputRef}
+            type="file"
+            accept=".json,application/json"
+            style={{ display: 'none' }}
+            onChange={handleRosterFile}
           />
         </div>
       </section>

@@ -7,24 +7,12 @@ Given('I open Arjen application', async function () {
 });
 
 Then('authentication should be resolved for current environment', async function () {
-  const loginVisible = await this.page.locator(appSelectors.login.username).isVisible();
-  if (loginVisible) {
-    await expect(this.page.locator(appSelectors.login.submit)).toBeVisible();
-  } else {
-    await expect(this.page.getByRole('heading', { name: 'Arjen — Fila de times' })).toBeVisible();
-  }
+  await expect(this.page.getByRole('heading', { name: 'Arjen — Fila de times' })).toBeVisible();
+  await expect(this.page.locator('#login-user')).toHaveCount(0);
 });
 
 Given('I am authenticated in app', async function () {
   await this.page.goto(this.baseUrl);
-  const loginVisible = await this.page.locator(appSelectors.login.username).isVisible();
-  if (loginVisible) {
-    const user = process.env.BDD_AUTH_USER || 'admin';
-    const pass = process.env.BDD_AUTH_PASS || '';
-    await this.page.fill(appSelectors.login.username, user);
-    await this.page.fill(appSelectors.login.password, pass);
-    await this.page.click(appSelectors.login.submit);
-  }
   await expect(this.page.getByRole('heading', { name: 'Arjen — Fila de times' })).toBeVisible();
 });
 

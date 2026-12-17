@@ -451,12 +451,6 @@ body {
   min-width: 0;
 }
 
-.queue-drag-hint {
-  margin: 0 0 10px;
-  font-size: 0.88rem;
-  color: var(--cor-texto-secundario);
-}
-
 .player-list {
   list-style: none;
   max-height: 60vh;
@@ -503,18 +497,6 @@ body {
   border-left-color: var(--cor-aviso);
   background-color: var(--cor-tint-warning);
   opacity: 0.7;
-}
-
-.player-item-dragging {
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.12);
-}
-
-.player-item-draggable {
-  cursor: grab;
-}
-
-.player-item-draggable:active {
-  cursor: grabbing;
 }
 
 .player-position {
@@ -598,24 +580,6 @@ body {
   display: flex;
   flex-direction: column;
   gap: 12px;
-}
-
-.teams-drag-hint {
-  margin: 0 0 10px;
-  font-size: 0.88rem;
-  color: var(--cor-texto-secundario);
-}
-
-.team-card-sortable-wrap {
-  cursor: grab;
-}
-
-.team-card-sortable-wrap:active {
-  cursor: grabbing;
-}
-
-.team-card-sortable-dragging .team-card {
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.12);
 }
 
 .team-card {
@@ -1117,7 +1081,7 @@ body {
     max-height: min(36vh, 360px);
   }
 
-  /* Só times em campo: 2 colunas em larguras menores; próximos (sortable) seguem 1 coluna */
+  /* Só times em campo: 2 colunas em larguras menores; próximos seguem 1 coluna */
   .teams-grid-in-field {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));

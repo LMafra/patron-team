@@ -35,12 +35,21 @@ import {
   getMatchScoresForRound,
   listPreWaitingTeamIds,
   runDatastoreMaintenance,
-  reorderLinePlayersInQueueOrder,
-  reorderWaitingTeamsInRound,
   setScheduledMatchTimerDuration,
   startScheduledMatchCountdown,
   clearScheduledMatchCountdown,
+  ensurePlayerRecord,
+  upsertRosterPlayer,
 } from './api/indexeddb.js';
+import { parseRoster, serializeRoster } from './domain/playerRosterFile.js';
+import {
+  cloudConfigured,
+  deleteRemotePlayer,
+  pushPlayer,
+  pushPlayers,
+  registerPelada,
+  syncRosterOnOpen,
+} from './api/supabaseSync.js';
 import { sortWaitingTeamsForRound } from './domain/waitingQueueOrder.js';
 import { buildTeamLabelById, labelMatchSide } from './domain/teamLabels.js';
 import QueueList from './components/QueueList.jsx';
@@ -49,7 +58,6 @@ import GoalkeeperQueuePanel from './components/GoalkeeperQueuePanel.jsx';
 import TeamCard from './components/TeamCard.jsx';
 import MatchHistory from './components/MatchHistory.jsx';
 import Controls from './components/Controls.jsx';
-import LoginScreen from './components/LoginScreen.jsx';
 import RoundSelector from './components/RoundSelector.jsx';
 import RoundStatistics from './components/RoundStatistics.jsx';
 import PlayerStats from './components/PlayerStats.jsx';
@@ -60,7 +68,6 @@ import EditTeamModal from './components/EditTeamModal.jsx';
 import EditScheduledMatchModal from './components/EditScheduledMatchModal.jsx';
 import ThemeToggle from './components/ThemeToggle.jsx';
 import MatchCountdownBanner from './components/MatchCountdownBanner.jsx';
-import { isAuthenticated, clearSession } from './auth/auth.js';
 import './styles.css';
 
 const TOAST_OPTIONS = {
@@ -74,8 +81,8 @@ const TOAST_OPTIONS = {
 };
 
 export default function App() {
-  const [autenticado, setAutenticado] = useState(isAuthenticated());
   const [players, setPlayers] = useState([]);
+  const [cloudNote, setCloudNote] = useState(null);
   const [teams, setTeams] = useState([]);
   const [matches, setMatches] = useState([]);
   const [rounds, setRounds] = useState([]);
@@ -96,21 +103,34 @@ export default function App() {
   const [timerTargetMatchId, setTimerTargetMatchId] = useState(null);
   const timerExpiredRef = useRef(new Set());
 
-  const handleLogin = () => setAutenticado(true);
+  const mirrorPlayer = useCallback(async (player) => {
+    if (!player) return;
+    try {
+      await pushPlayer(player);
+    } catch (err) {
+      toast.error(`Nuvem: ${err.message}`);
+    }
+  }, []);
 
-  const handleLogout = () => {
-    clearSession();
-    setAutenticado(false);
-  };
+  const mirrorPlayerId = useCallback(async (playerId) => {
+    const all = await getPlayers(false);
+    await mirrorPlayer(all.find((player) => player.id === playerId));
+  }, [mirrorPlayer]);
+
+  const mirrorDelete = useCallback(async (playerId) => {
+    try {
+      await deleteRemotePlayer(playerId);
+    } catch (err) {
+      toast.error(`Nuvem: ${err.message}`);
+    }
+  }, []);
 
   useEffect(() => {
-    if (!autenticado) return undefined;
     const id = setInterval(() => setClockNow(Date.now()), 1000);
     return () => clearInterval(id);
-  }, [autenticado]);
+  }, []);
 
   useEffect(() => {
-    if (!autenticado) return;
     if (!activeRoundId) {
       setTimerTargetMatchId(null);
       return;
@@ -129,10 +149,9 @@ export default function App() {
       }
       return null;
     });
-  }, [autenticado, activeRoundId, matches]);
+  }, [activeRoundId, matches]);
 
   useEffect(() => {
-    if (!autenticado) return;
     for (const m of matches) {
       if (m.status !== 'scheduled' || !m.countdownEndsAt) {
         timerExpiredRef.current.delete(m.id);
@@ -144,17 +163,7 @@ export default function App() {
         toast('Tempo esgotado.', { icon: '⏱️' });
       }
     }
-  }, [autenticado, matches, clockNow]);
-
-  if (!autenticado) {
-    return (
-      <>
-        <Toaster position="top-right" toastOptions={TOAST_OPTIONS} />
-        <ThemeToggle className="login-theme-toggle" />
-        <LoginScreen onLogin={handleLogin} />
-      </>
-    );
-  }
+  }, [matches, clockNow]);
 
   const refreshData = useCallback(async () => {
     try {
@@ -191,6 +200,31 @@ export default function App() {
     return unsubscribe;
   }, [refreshData]);
 
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      if (!cloudConfigured()) {
+        setCloudNote('Nuvem desligada. Dados ficam neste aparelho.');
+        return;
+      }
+      try {
+        await syncRosterOnOpen({
+          getLocalPlayers: () => getPlayers(false),
+          insertMissing: ensurePlayerRecord,
+        });
+        if (!cancelled) {
+          setCloudNote(null);
+          await refreshData();
+        }
+      } catch {
+        if (!cancelled) setCloudNote('Nuvem indisponível. A fila local foi mantida.');
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [refreshData]);
+
   const handleSelectRound = async (roundId) => {
     try {
       await setActiveRoundId(roundId);
@@ -204,7 +238,8 @@ export default function App() {
 
   const handleAddPlayer = async (name, options = {}) => {
     try {
-      await addPlayer(name, options);
+      const player = await addPlayer(name, options);
+      await mirrorPlayer(player);
       toast.success(
         options.goalkeeperOnly
           ? `Goleiro "${name}" adicionado (só lista de goleiros).`
@@ -327,6 +362,7 @@ export default function App() {
   const handleSavePlayerName = async (playerId, payload) => {
     try {
       await updatePlayerProfile(playerId, payload);
+      await mirrorPlayerId(playerId);
       toast.success('Jogador atualizado.');
       setEditPlayer(null);
       await refreshData();
@@ -384,27 +420,6 @@ export default function App() {
     }
   };
 
-  const handleReorderLinePlayers = async (orderedIds) => {
-    try {
-      await reorderLinePlayersInQueueOrder(orderedIds);
-      toast.success('Ordem da fila atualizada.');
-      await refreshData();
-    } catch (err) {
-      toast.error(err.message || 'Não foi possível reordenar a fila.');
-    }
-  };
-
-  const handleReorderWaitingTeams = async (orderedTeamIds) => {
-    if (!activeRoundId) return;
-    try {
-      await reorderWaitingTeamsInRound(activeRoundId, orderedTeamIds);
-      toast.success('Ordem dos próximos times atualizada.');
-      await refreshData();
-    } catch (err) {
-      toast.error(err.message || 'Não foi possível reordenar os times.');
-    }
-  };
-
   const handleSaveTeam = async (teamId, { displayName, playerIds }) => {
     try {
       await updateTeamDisplayName(teamId, displayName);
@@ -458,6 +473,7 @@ export default function App() {
     }
     try {
       await deletePlayerPermanently(playerId);
+      await mirrorDelete(playerId);
       toast.success('Jogador excluído.');
       setEditPlayer(null);
       await refreshData();
@@ -477,6 +493,7 @@ export default function App() {
       }
       try {
         await deletePlayerPermanently(player.id);
+        await mirrorDelete(player.id);
         toast.success('Goleiro excluído.');
         await refreshData();
       } catch (err) {
@@ -493,6 +510,7 @@ export default function App() {
     }
     try {
       await updatePlayerProfile(player.id, { preferGoalkeeper: false });
+      await mirrorPlayerId(player.id);
       toast.success('Removido da lista de goleiros.');
       await refreshData();
     } catch (err) {
@@ -604,9 +622,61 @@ export default function App() {
     }
   };
 
+  const handleExportPlayers = async () => {
+    try {
+      const data = serializeRoster(await getPlayers(false));
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `jogadores-${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      toast.success('Jogadores baixados.');
+    } catch (err) {
+      toast.error(`Erro ao baixar jogadores: ${err.message}`);
+    }
+  };
+
+  const handleImportPlayers = async (json) => {
+    try {
+      const rows = parseRoster(json);
+      for (const row of rows) await upsertRosterPlayer(row);
+      let pushed = { skipped: true };
+      try {
+        pushed = await pushPlayers(await getPlayers(false));
+      } catch (err) {
+        toast.error(`Nuvem: ${err.message}`);
+      }
+      toast.success(
+        pushed.skipped
+          ? 'Jogadores carregados neste aparelho.'
+          : 'Jogadores carregados e enviados à nuvem.'
+      );
+      await refreshData();
+    } catch (err) {
+      toast.error(err.message);
+    }
+  };
+
+  const handleRegisterPelada = async () => {
+    try {
+      const local = await getPlayers(false);
+      await registerPelada(local);
+      toast.success(`Pelada de hoje registrada (${local.length} jogadores).`);
+    } catch (err) {
+      toast.error(err.message);
+    }
+  };
+
   const handleImport = async (json) => {
     try {
       await importData(json);
+      try {
+        await pushPlayers(await getPlayers(false));
+      } catch (err) {
+        toast.error(`Nuvem: ${err.message}`);
+      }
       toast.success('Dados importados com sucesso!');
       await refreshData();
     } catch (err) {
@@ -708,11 +778,9 @@ export default function App() {
         <div className="app-header-top">
           <ThemeToggle className="btn-theme-toggle-header" />
           <h1>Arjen — Fila de times</h1>
-          <button className="btn btn-logout" onClick={handleLogout} title="Sair" type="button">
-            Sair
-          </button>
         </div>
         <p>Gerenciador de fila de peladeiros (partidas e stats locais)</p>
+        {cloudNote && <p className="info-message warning-text">{cloudNote}</p>}
       </header>
 
       <RoundSelector
@@ -762,6 +830,9 @@ export default function App() {
             onScheduleSuggested={handleScheduleSuggested}
             onExport={handleExport}
             onImport={handleImport}
+            onExportPlayers={handleExportPlayers}
+            onImportPlayers={handleImportPlayers}
+            onRegisterPelada={handleRegisterPelada}
             onRunMaintenance={handleRunMaintenance}
             activeRoundId={activeRoundId}
             teamSize={teamSize}
@@ -815,7 +886,6 @@ export default function App() {
               onRestore={handleRestorePlayer}
               onEditPlayer={(p) => setEditPlayer(p)}
               waitingTeams={fifoWaitingTeams}
-              onReorderLinePlayers={handleReorderLinePlayers}
             />
             <GoalkeeperQueuePanel players={players} onDeletePlayer={handleGoalkeeperPanelDelete} />
           </div>
@@ -854,11 +924,6 @@ export default function App() {
                   setEditTeam(t);
                   setEditTeamDefaultLabel(lbl);
                 }}
-                onReorderWaitingTeams={
-                  activeRoundId && fifoWaitingTeams.length > 0
-                    ? handleReorderWaitingTeams
-                    : undefined
-                }
               />
             </div>
           </div>

@@ -1,10 +1,9 @@
 @e2e @smoke
-Feature: Login
-  # Source: docs/bddbooks-discovery.pdf - Authentication behaviour mapping
+Feature: Open app
   As organizer
-  I want authenticate before using app
-  So only authorized users access queue controls
+  I want the queue without a login screen
+  So I can register players immediately
 
-  Scenario: Login gate is enforced when credentials configured
+  Scenario: App opens on the queue
     Given I open Arjen application
     Then authentication should be resolved for current environment
