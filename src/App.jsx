@@ -35,6 +35,8 @@ import {
   setScheduledMatchTimerDuration,
   startScheduledMatchCountdown,
   clearScheduledMatchCountdown,
+  recordQuickGoal,
+  removeQuickGoal,
 } from './api/indexeddb.js';
 import { exportToSupabase } from './api/cloudExport.js';
 import {
@@ -400,6 +402,39 @@ export default function App() {
       );
       await refreshData();
       await mirrorRoster(() => pushPlayers([created]));
+    } catch (err) {
+      toast.error(`Erro: ${err.message}`);
+    }
+  };
+
+  const playerNameById = (id) => players.find((p) => p.id === id)?.name || 'Jogador';
+
+  const handleQuickGoal = async (match, { teamId, scorerId, assistId }) => {
+    if (!scorerId) {
+      toast.error('Selecione quem marcou o gol.');
+      return false;
+    }
+    try {
+      const event = await recordQuickGoal(match.id, { teamId, scorerId, assistId });
+      const scorer = playerNameById(event.scorerId);
+      toast.success(
+        event.assistId
+          ? `Gol de ${scorer} (assist. ${playerNameById(event.assistId)}).`
+          : `Gol de ${scorer}.`
+      );
+      await refreshData();
+      return true;
+    } catch (err) {
+      toast.error(`Erro: ${err.message}`);
+      return false;
+    }
+  };
+
+  const handleRemoveQuickGoal = async (match, event) => {
+    try {
+      await removeQuickGoal(match.id, event.id);
+      toast.success(`Gol de ${playerNameById(event.scorerId)} removido.`);
+      await refreshData();
     } catch (err) {
       toast.error(`Erro: ${err.message}`);
     }
@@ -995,6 +1030,9 @@ export default function App() {
               onEditStats={(m) => setStatsModalMatch(m)}
               onEditScheduledMatch={(m) => setEditMatch(m)}
               onDeleteMatch={handleDeleteMatch}
+              players={players}
+              onQuickGoal={handleQuickGoal}
+              onRemoveQuickGoal={handleRemoveQuickGoal}
               onFinalizeResult={(match, result) => {
                 if (result === 'draw') handleRequestDraw(match);
                 else handleFinalizeScheduled(match.id, result);

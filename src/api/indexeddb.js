@@ -2765,6 +2765,125 @@ export async function bulkUpsertPlayerStats(matchId, roundId, payload) {
   });
 }
 
+// ---------- Gol rápido (placar da partida agendada) ----------
+
+function quickGoalStatId(matchId, teamId, playerId) {
+  return `${matchId}-${teamId}-${playerId}`;
+}
+
+/**
+ * Soma `delta` em `field` da linha de stats do jogador; cria a linha ao subir e apaga ao zerar
+ * (linha de goleiro externo fica, porque guarda wasGoalkeeper).
+ */
+function bumpStatInStore(statsStore, match, teamId, playerId, field, delta) {
+  const id = quickGoalStatId(match.id, teamId, playerId);
+  const req = statsStore.get(id);
+  req.onsuccess = () => {
+    const row = req.result || {
+      id,
+      roundId: match.roundId,
+      matchId: match.id,
+      teamId,
+      playerId,
+      goals: 0,
+      assists: 0,
+      ownGoals: 0,
+      wasGoalkeeper: false,
+    };
+    const next = { ...row, [field]: Math.max(0, (Number(row[field]) || 0) + delta) };
+    const empty = !next.goals && !next.assists && !next.ownGoals && !next.wasGoalkeeper;
+    if (empty) {
+      if (req.result) statsStore.delete(id);
+      return;
+    }
+    statsStore.put(next);
+  };
+}
+
+function quickGoalTx(matchId, mutate) {
+  return openDB().then(
+    (db) =>
+      new Promise((resolve, reject) => {
+        const tx = db.transaction(['matches', 'teams', 'player_stats'], 'readwrite');
+        const matchesStore = tx.objectStore('matches');
+        const statsStore = tx.objectStore('player_stats');
+        let failure = null;
+        let outcome;
+        const fail = (err) => {
+          failure = err;
+          tx.abort();
+        };
+        const mReq = matchesStore.get(matchId);
+        mReq.onsuccess = () => {
+          const match = mReq.result;
+          if (!match || match.status !== 'scheduled') {
+            fail(new Error('Gol rápido só vale para partida agendada.'));
+            return;
+          }
+          const teamsStore = tx.objectStore('teams');
+          const tA = teamsStore.get(match.teamA);
+          tA.onsuccess = () => {
+            const tB = teamsStore.get(match.teamB);
+            tB.onsuccess = () => {
+              try {
+                const rosters = getFieldRosterIds(match, tA.result, tB.result);
+                outcome = mutate({ match, rosters, matchesStore, statsStore });
+              } catch (err) {
+                fail(err);
+              }
+            };
+          };
+        };
+        tx.oncomplete = () => {
+          notifyChange('player_stats_updated');
+          resolve(outcome);
+        };
+        tx.onerror = () => reject(failure || tx.error);
+        tx.onabort = () => reject(failure || tx.error || new Error('Transação abortada.'));
+      })
+  );
+}
+
+/**
+ * Grava um gol no placar da partida agendada: evento em `match.events` e +1 em player_stats
+ * (gol do autor, assistência do parceiro do mesmo lado). Assistência igual ao autor é ignorada.
+ */
+export async function recordQuickGoal(matchId, { teamId, scorerId, assistId = null }) {
+  if (!scorerId) throw new Error('Selecione quem marcou o gol.');
+  return quickGoalTx(matchId, ({ match, rosters, matchesStore, statsStore }) => {
+    if (teamId !== match.teamA && teamId !== match.teamB) {
+      throw new Error('O gol tem de ser de um dos times da partida.');
+    }
+    const roster = (teamId === match.teamA ? rosters.idsA : rosters.idsB).map(String);
+    if (!roster.includes(String(scorerId))) {
+      throw new Error('Quem marcou tem de estar no elenco desse time.');
+    }
+    const assist =
+      assistId && String(assistId) !== String(scorerId) && roster.includes(String(assistId))
+        ? assistId
+        : null;
+    const event = { id: crypto.randomUUID(), teamId, scorerId, assistId: assist };
+    matchesStore.put({ ...match, events: [...(match.events || []), event] });
+    bumpStatInStore(statsStore, match, teamId, scorerId, 'goals', 1);
+    if (assist) bumpStatInStore(statsStore, match, teamId, assist, 'assists', 1);
+    return event;
+  });
+}
+
+/** Remove um gol rápido e desfaz a soma em player_stats. */
+export async function removeQuickGoal(matchId, eventId) {
+  return quickGoalTx(matchId, ({ match, matchesStore, statsStore }) => {
+    const event = (match.events || []).find((e) => e.id === eventId);
+    if (!event) throw new Error('Gol não encontrado nesta partida.');
+    matchesStore.put({ ...match, events: match.events.filter((e) => e.id !== eventId) });
+    bumpStatInStore(statsStore, match, event.teamId, event.scorerId, 'goals', -1);
+    if (event.assistId) {
+      bumpStatInStore(statsStore, match, event.teamId, event.assistId, 'assists', -1);
+    }
+    return event;
+  });
+}
+
 // ---------- Estatísticas da rodada ----------
 
 export async function getRoundStatistics(roundId) {

@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { labelMatchSide } from '../domain/teamLabels.js';
 import ConfirmDialog from './ConfirmDialog.jsx';
+import QuickGoalBoard from './QuickGoalBoard.jsx';
 
 const RESULT_CONFIRM = {
   A_win: { label: 'Time A venceu', message: 'Finalizar como Time A venceu?' },
@@ -20,6 +21,9 @@ export default function MatchHistory({
   onEditScheduledMatch,
   onDeleteMatch,
   onFinalizeResult,
+  players = [],
+  onQuickGoal,
+  onRemoveQuickGoal,
 }) {
   const [pendingResult, setPendingResult] = useState(null);
   const teamMap = {};
@@ -58,6 +62,27 @@ export default function MatchHistory({
     return `${teamWinName(winId, match)} venceu`;
   };
 
+  const playerById = Object.fromEntries(players.map((p) => [p.id, p]));
+  const playerName = (id) => playerById[id]?.name || 'Jogador';
+
+  const quickGoalSides = (match) => {
+    const s = matchScores?.[match.id];
+    const events = match.events || [];
+    return [
+      { key: 'a', teamId: match.teamA, roster: match.rosterA, score: s?.scoreA ?? 0, letter: 'A' },
+      { key: 'b', teamId: match.teamB, roster: match.rosterB, score: s?.scoreB ?? 0, letter: 'B' },
+    ].map((side) => ({
+      key: side.key,
+      teamId: side.teamId,
+      name: teamMap[side.teamId]?.displayName?.trim() || `Time ${side.letter}`,
+      score: side.score,
+      roster: teamMap[side.teamId]?.players?.length
+        ? teamMap[side.teamId].players
+        : side.roster || [],
+      events: events.filter((e) => e.teamId === side.teamId),
+    }));
+  };
+
   const scoreLine = (match) => {
     const s = matchScores?.[match.id];
     if (!s) return '— × —';
@@ -93,9 +118,21 @@ export default function MatchHistory({
                     <span className="badge-scheduled">Agendada</span>
                   )}
                 </div>
-                <div className="match-line-score">
-                  <span className="match-score-nums">{scoreLine(match)}</span>
-                </div>
+                {match.status === 'scheduled' && onQuickGoal ? (
+                  <QuickGoalBoard
+                    match={match}
+                    sides={quickGoalSides(match)}
+                    playerName={playerName}
+                    onAddGoal={(teamId, scorerId, assistId) =>
+                      onQuickGoal(match, { teamId, scorerId, assistId })
+                    }
+                    onRemoveGoal={(event) => onRemoveQuickGoal?.(match, event)}
+                  />
+                ) : (
+                  <div className="match-line-score">
+                    <span className="match-score-nums">{scoreLine(match)}</span>
+                  </div>
+                )}
                 <div className="match-line-time">
                   {new Date(match.timestamp).toLocaleString('pt-BR')}
                 </div>
