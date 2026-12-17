@@ -396,6 +396,59 @@ export async function updatePlayerName(playerId, name) {
   return updatePlayerProfile(playerId, { name });
 }
 
+function rosterRecord(player) {
+  return {
+    id: player.id,
+    name: player.name,
+    status: 'available',
+    joinedAt: player.joinedAt || new Date().toISOString(),
+    goals: 0,
+    assists: 0,
+    preferGoalkeeper: Boolean(player.preferGoalkeeper || player.goalkeeperOnly),
+    goalkeeperOnly: Boolean(player.goalkeeperOnly),
+  };
+}
+
+export async function ensurePlayerRecord(player) {
+  if (!player?.id || !player?.name) return false;
+  const db = await openDB();
+  const tx = db.transaction('players', 'readwrite');
+  const store = tx.objectStore('players');
+  const existing = await promisify(store.get(player.id));
+  if (existing) return false;
+  store.add(rosterRecord(player));
+  await new Promise((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+  notifyChange('player_ensured');
+  return true;
+}
+
+export async function upsertRosterPlayer(player) {
+  if (!player?.id || !String(player?.name || '').trim()) {
+    throw new Error('Jogador sem id ou nome.');
+  }
+  const db = await openDB();
+  const tx = db.transaction('players', 'readwrite');
+  const store = tx.objectStore('players');
+  const existing = await promisify(store.get(player.id));
+  if (existing) {
+    existing.name = String(player.name).trim();
+    existing.goalkeeperOnly = Boolean(player.goalkeeperOnly);
+    existing.preferGoalkeeper = Boolean(player.preferGoalkeeper || player.goalkeeperOnly);
+    if (player.joinedAt) existing.joinedAt = player.joinedAt;
+    store.put(existing);
+  } else {
+    store.add(rosterRecord({ ...player, name: String(player.name).trim() }));
+  }
+  await new Promise((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+  notifyChange(existing ? 'player_updated' : 'player_upserted');
+}
+
 // ---------- Times ----------
 
 /**
