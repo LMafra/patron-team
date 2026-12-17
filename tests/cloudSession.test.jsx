@@ -157,9 +157,9 @@ describe('Entrar envia o snapshot que estava esperando', () => {
     await act(async () => {
       buttonByText(container, 'Entrar').click();
     });
-    await waitFor(() => invokeMock.mock.calls.length === 1);
+    await waitFor(() => invokeMock.mock.calls.some((call) => call[0] === 'export-snapshot'));
 
-    const body = invokeMock.mock.calls[0][1].body;
+    const body = invokeMock.mock.calls.find((call) => call[0] === 'export-snapshot')[1].body;
     expect(body.players.map((player) => player.name)).toEqual(['Ana']);
     const stored = JSON.parse(sessionStorage.getItem('patron-team-pending-export'));
     expect(stored.exportId).toBe(body.exportId);
@@ -297,9 +297,11 @@ describe('Entrar envia o snapshot que estava esperando', () => {
     await act(async () => {
       container.querySelector('[data-testid="export-data-button"]').click();
     });
-    await waitFor(() => invokeMock.mock.calls.length === 1);
+    await waitFor(() => invokeMock.mock.calls.some((call) => call[0] === 'export-snapshot'));
 
     expect(container.querySelector('#login-user')).toBeNull();
-    expect(invokeMock.mock.calls[0][1].body.exportId).toEqual(expect.any(String));
+    expect(
+      invokeMock.mock.calls.find((call) => call[0] === 'export-snapshot')[1].body.exportId
+    ).toEqual(expect.any(String));
   });
 });

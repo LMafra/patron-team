@@ -20,6 +20,9 @@ import {
   TEAM_IN_MATCH_DELETE_MESSAGE,
   exportData,
   importData,
+  getPlayers,
+  ensurePlayerRecord,
+  upsertRosterPlayer,
   onChange,
   setActiveRoundId,
   updateRoundName,
@@ -34,6 +37,14 @@ import {
   clearScheduledMatchCountdown,
 } from './api/indexeddb.js';
 import { exportToSupabase } from './api/cloudExport.js';
+import {
+  deleteRemotePlayer,
+  planRosterMerge,
+  pullRemotePlayers,
+  pushPlayers,
+  registerPelada,
+} from './api/peladaSync.js';
+import { parseRoster, serializeRoster } from './domain/playerRosterFile.js';
 import { supabase } from './lib/supabaseClient.js';
 import { clearLocalAppCache } from './api/localDataClear.js';
 import { sortWaitingTeamsForRound } from './domain/waitingQueueOrder.js';
@@ -114,6 +125,7 @@ export default function App() {
   const [loginOpen, setLoginOpen] = useState(false);
   const [loginError, setLoginError] = useState('');
   const [cloudEmail, setCloudEmail] = useState(null);
+  const [pendingPelada, setPendingPelada] = useState(false);
   const [pendingSnapshot, setPendingSnapshot] = useState(null);
   const timerExpiredRef = useRef(new Set());
   const cloudEmailRef = useRef(null);
@@ -208,6 +220,30 @@ export default function App() {
       data?.subscription?.unsubscribe();
     };
   }, []);
+
+  useEffect(() => {
+    if (!cloudEmail) return undefined;
+    let cancelled = false;
+    (async () => {
+      try {
+        const remote = await pullRemotePlayers();
+        if (cancelled) return;
+        const local = await getPlayers(false);
+        const { toInsertLocal } = planRosterMerge(local, remote);
+        for (const row of toInsertLocal) {
+          if (cancelled) return;
+          await ensurePlayerRecord(row);
+        }
+        if (cancelled) return;
+        await pushPlayers(await getPlayers(false));
+      } catch (err) {
+        if (!cancelled) toast.error(`Nuvem: ${err.message}`);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [cloudEmail]);
 
   const handleTimerMatchPick = useCallback((matchId) => {
     setTimerTargetMatchId(matchId || null);
@@ -342,15 +378,25 @@ export default function App() {
     }
   };
 
+  const mirrorRoster = async (task) => {
+    if (!cloudEmailRef.current) return;
+    try {
+      await task();
+    } catch (err) {
+      toast.error(`Nuvem: ${err.message}`);
+    }
+  };
+
   const handleAddPlayer = async (name, options = {}) => {
     try {
-      await addPlayer(name, options);
+      const created = await addPlayer(name, options);
       toast.success(
         options.goalkeeperOnly
           ? `Goleiro "${name}" adicionado (só lista de goleiros).`
           : `Jogador "${name}" adicionado à fila!`
       );
       await refreshData();
+      await mirrorRoster(() => pushPlayers([created]));
     } catch (err) {
       toast.error(`Erro: ${err.message}`);
     }
@@ -513,6 +559,7 @@ export default function App() {
       toast.success('Jogador atualizado.');
       setEditPlayer(null);
       await refreshData();
+      await mirrorRoster(async () => pushPlayers(await getPlayers(false)));
     } catch (err) {
       toast.error(err.message);
     }
@@ -582,6 +629,7 @@ export default function App() {
         toast.success('Jogador excluído.');
         setEditPlayer(null);
         await refreshData();
+        await mirrorRoster(() => deleteRemotePlayer(playerId));
       },
     });
   };
@@ -595,6 +643,7 @@ export default function App() {
           await deletePlayerPermanently(player.id);
           toast.success('Goleiro excluído.');
           await refreshData();
+          await mirrorRoster(() => deleteRemotePlayer(player.id));
         },
       });
       return;
@@ -606,6 +655,7 @@ export default function App() {
         await updatePlayerProfile(player.id, { preferGoalkeeper: false });
         toast.success('Removido da lista de goleiros.');
         await refreshData();
+        await mirrorRoster(async () => pushPlayers(await getPlayers(false)));
       },
     });
   };
@@ -727,10 +777,17 @@ export default function App() {
       setCloudEmail(signedInEmail);
       setLoginOpen(false);
       setLoginError('');
-      if (!pendingSnapshot) return;
-      const snapshot = pendingSnapshot;
-      setPendingSnapshot(null);
-      await sendCloudExport(snapshot);
+      if (pendingSnapshot) {
+        const snapshot = pendingSnapshot;
+        setPendingSnapshot(null);
+        await sendCloudExport(snapshot);
+      }
+      if (pendingPelada) {
+        setPendingPelada(false);
+        const local = await getPlayers(false);
+        await registerPelada(local);
+        toast.success(`Pelada de hoje registrada (${local.length} jogadores).`);
+      }
     } catch (err) {
       setLoginError(err?.message || 'Não foi possível entrar.');
     }
@@ -772,8 +829,58 @@ export default function App() {
       await importData(json);
       toast.success('Dados importados com sucesso!');
       await refreshData();
+      await mirrorRoster(async () => pushPlayers(await getPlayers(false)));
     } catch (err) {
       toast.error(`Erro ao importar: ${err.message}`);
+    }
+  };
+
+  const handleExportPlayers = async () => {
+    try {
+      const data = serializeRoster(await getPlayers(false));
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `jogadores-${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      toast.success('Jogadores baixados.');
+    } catch (err) {
+      toast.error(`Erro ao baixar jogadores: ${err.message}`);
+    }
+  };
+
+  const handleImportPlayers = async (json) => {
+    try {
+      const rows = parseRoster(json);
+      for (const row of rows) await upsertRosterPlayer(row);
+      toast.success('Jogadores carregados neste aparelho.');
+      await refreshData();
+      if (!cloudEmailRef.current) {
+        setLoginOpen(true);
+        toast('Entre para enviar o elenco à nuvem.');
+        return;
+      }
+      await mirrorRoster(async () => pushPlayers(await getPlayers(false)));
+    } catch (err) {
+      toast.error(err.message);
+    }
+  };
+
+  const handleRegisterPelada = async () => {
+    try {
+      if (!cloudEmailRef.current) {
+        setPendingPelada(true);
+        setLoginError('');
+        setLoginOpen(true);
+        return;
+      }
+      const local = await getPlayers(false);
+      await registerPelada(local);
+      toast.success(`Pelada de hoje registrada (${local.length} jogadores).`);
+    } catch (err) {
+      toast.error(err.message);
     }
   };
 
@@ -875,6 +982,9 @@ export default function App() {
             onScheduleNext={handleScheduleNext}
             onExport={handleExport}
             onImport={handleImport}
+            onExportPlayers={handleExportPlayers}
+            onImportPlayers={handleImportPlayers}
+            onRegisterPelada={handleRegisterPelada}
             loginOpen={loginOpen}
             loginError={loginError}
             cloudEmail={cloudEmail}

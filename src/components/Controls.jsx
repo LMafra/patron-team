@@ -20,6 +20,9 @@ export default function Controls({
   onScheduleNext,
   onExport,
   onImport,
+  onExportPlayers,
+  onImportPlayers,
+  onRegisterPelada,
   loginOpen = false,
   loginError = '',
   cloudEmail = null,
@@ -50,6 +53,7 @@ export default function Controls({
   const [pendingImport, setPendingImport] = useState(null);
   const [showMaintenanceConfirm, setShowMaintenanceConfirm] = useState(false);
   const fileInputRef = useRef(null);
+  const rosterInputRef = useRef(null);
   const [minDraft, setMinDraft] = useState('10');
 
   useEffect(() => {
@@ -82,6 +86,21 @@ export default function Controls({
       try {
         const json = JSON.parse(event.target.result);
         setPendingImport(json);
+      } catch {
+        toast.error('Erro ao ler arquivo JSON. Verifique o formato.');
+      }
+    };
+    reader.readAsText(file);
+    e.target.value = '';
+  };
+
+  const handleRosterFile = (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      try {
+        onImportPlayers?.(JSON.parse(event.target.result));
       } catch {
         toast.error('Erro ao ler arquivo JSON. Verifique o formato.');
       }
@@ -354,6 +373,30 @@ export default function Controls({
           </button>
           <button
             type="button"
+            onClick={onExportPlayers}
+            className="btn btn-outline"
+            data-testid="export-players-button"
+          >
+            Baixar jogadores
+          </button>
+          <button
+            type="button"
+            onClick={() => rosterInputRef.current?.click()}
+            className="btn btn-outline"
+            data-testid="import-players-button"
+          >
+            Enviar jogadores
+          </button>
+          <button
+            type="button"
+            onClick={onRegisterPelada}
+            className="btn btn-outline"
+            data-testid="register-pelada-button"
+          >
+            Presença de hoje
+          </button>
+          <button
+            type="button"
             onClick={() => setShowClearCacheConfirm(true)}
             className="btn btn-outline"
             data-testid="clear-local-cache-button"
@@ -366,6 +409,13 @@ export default function Controls({
             accept=".json"
             style={{ display: 'none' }}
             onChange={handleImportFile}
+          />
+          <input
+            ref={rosterInputRef}
+            type="file"
+            accept=".json,application/json"
+            style={{ display: 'none' }}
+            onChange={handleRosterFile}
           />
         </div>
         <p className="info-message subtle">
