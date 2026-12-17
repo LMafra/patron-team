@@ -1,7 +1,7 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { createRoot } from 'react-dom/client';
 import { act } from 'react';
-import Controls from '../src/components/Controls.jsx';
+import CloudPanel from '../src/components/CloudPanel.jsx';
 import ConfirmDialog from '../src/components/ConfirmDialog.jsx';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -30,29 +30,23 @@ describe('nuvem progressiva e limpar noite local', () => {
     document.body.style.overflow = '';
   });
 
-  function renderControls(onClearLocalCache = () => {}) {
+  function renderCloud(onClearLocalCache = () => {}) {
     container = document.createElement('div');
     document.body.appendChild(container);
     root = createRoot(container);
     act(() => {
       root.render(
-        <Controls
-          onAddPlayer={() => {}}
-          onFormTeam={() => {}}
-          onScheduleNext={() => {}}
+        <CloudPanel
           onExport={() => {}}
           onImport={() => {}}
           onClearLocalCache={onClearLocalCache}
-          activeRoundId="r1"
-          teamSize={5}
-          onTeamSizeChange={() => {}}
         />
       );
     });
   }
 
   it('mostra só backup no card e guarda as opções da rodada no details', () => {
-    renderControls();
+    renderCloud();
     const details = container.querySelector('[data-testid="cloud-more"]');
     expect(details.tagName).toBe('DETAILS');
     expect(details.open).toBe(false);
@@ -73,7 +67,7 @@ describe('nuvem progressiva e limpar noite local', () => {
 
   it('abre o modal destrutivo com foco em Cancelar e só limpa no clique', async () => {
     const onClear = vi.fn();
-    renderControls(onClear);
+    renderCloud(onClear);
 
     await act(async () => {
       container.querySelector('[data-testid="clear-local-cache-button"]').click();
@@ -106,7 +100,7 @@ describe('nuvem progressiva e limpar noite local', () => {
 
   it('fecha com Escape sem limpar', async () => {
     const onClear = vi.fn();
-    renderControls(onClear);
+    renderCloud(onClear);
     await act(async () => {
       container.querySelector('[data-testid="clear-local-cache-button"]').click();
     });

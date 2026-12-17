@@ -185,6 +185,64 @@ textarea {
   color: var(--cor-on-marca);
 }
 
+.tab-badge {
+  display: inline-block;
+  min-width: 1.5em;
+  margin-left: 6px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: var(--cor-surface-muted);
+  color: var(--cor-texto);
+  font-size: var(--tipo-meta);
+  font-weight: 600;
+  line-height: 1.6;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+/* ---------- Barra rápida (mobile) ---------- */
+.mobile-quick-add {
+  display: none;
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 40;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  padding-left: max(12px, env(safe-area-inset-left, 0px));
+  padding-right: max(12px, env(safe-area-inset-right, 0px));
+  padding-bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+  background: var(--cor-painel);
+  border-top: 1px solid var(--cor-borda);
+  box-shadow: var(--sombra);
+}
+
+.mobile-quick-add .input-text {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  font-size: 16px;
+}
+
+.mobile-quick-add .btn {
+  min-height: 44px;
+}
+
+.mobile-gk-toggle {
+  min-width: 44px;
+  background: transparent;
+  color: var(--cor-texto);
+  border: 1px solid var(--cor-borda);
+}
+
+.mobile-gk-toggle.is-pressed {
+  background: var(--cor-marca);
+  color: var(--cor-on-marca);
+  border-color: var(--cor-marca);
+}
+
 /* ---------- Layout principal ---------- */
 .app-container {
   max-width: 1400px;
@@ -219,11 +277,24 @@ textarea {
 
 .app-main {
   display: grid;
-  /* minmax(0,1fr) evita que uma coluna cresça além da fração por causa do min-content */
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: minmax(280px, 320px) minmax(0, 1.35fr) minmax(300px, 1fr);
+  grid-template-areas:
+    'controls timer teams'
+    'controls match teams'
+    'controls queue teams'
+    'cloud queue teams';
+  grid-template-rows: auto auto auto 1fr;
+  align-items: start;
   gap: var(--espaco-5);
   flex: 1;
 }
+
+.area-controls { grid-area: controls; }
+.area-timer { grid-area: timer; }
+.area-match { grid-area: match; }
+.area-queue { grid-area: queue; }
+.area-teams { grid-area: teams; }
+.area-cloud { grid-area: cloud; }
 
 .app-main > * {
   min-width: 0;
@@ -296,8 +367,9 @@ textarea {
   margin-bottom: 8px;
 }
 
-/* ---------- Coluna central (partidas + fila) ---------- */
-.center-column {
+/* ---------- Áreas de fila e times ---------- */
+.area-queue,
+.area-teams {
   display: flex;
   flex-direction: column;
   gap: var(--espaco-5);
@@ -307,7 +379,9 @@ textarea {
   align-items: stretch;
 }
 
-.center-column > .panel {
+.area-queue > .panel,
+.area-teams > .panel,
+.area-teams .teams-grid {
   width: 100%;
   max-width: 100%;
   min-width: 0;
@@ -348,25 +422,6 @@ textarea {
 
 .unavailable-stat-total strong {
   color: var(--cor-texto-secundario);
-}
-
-/* ---------- Coluna direita ---------- */
-.right-column {
-  display: flex;
-  flex-direction: column;
-  gap: var(--espaco-5);
-  min-width: 0;
-  width: 100%;
-  max-width: 100%;
-  align-items: stretch;
-}
-
-.right-column > .panel,
-.right-column .teams-grid {
-  width: 100%;
-  max-width: 100%;
-  min-width: 0;
-  box-sizing: border-box;
 }
 
 /* ---------- Botões ---------- */
@@ -594,9 +649,9 @@ textarea {
 }
 
 .cloud-more summary {
-  display: flex;
-  align-items: center;
-  min-height: 44px;
+  display: list-item;
+  padding: 12px 0;
+  line-height: 20px;
   cursor: pointer;
   font-size: 0.85rem;
   font-weight: 600;
@@ -1288,39 +1343,34 @@ textarea {
 }
 
 /* ---------- Responsividade ---------- */
-@media (max-width: 1024px) {
+@media (max-width: 1023px) {
   .app-main {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas:
+      'timer'
+      'match'
+      'teams'
+      'queue'
+      'controls'
+      'cloud';
+    grid-template-rows: none;
+  }
+
+  .area-match.is-idle,
+  .controls-add-section {
+    display: none;
+  }
+
+  .mobile-quick-add {
     display: flex;
-    flex-direction: column;
-    gap: var(--espaco-5);
   }
 
-  /* Ordem no tablet: partida, contagem, times em campo, fila, goleiros, próximos, controles.
-     display:contents só neste breakpoint, para as colunas do desktop não mudarem. */
-  .center-column,
-  .right-column {
-    display: contents;
+  .app-container {
+    padding-bottom: calc(76px + env(safe-area-inset-bottom, 0px));
   }
+}
 
-  .history-panel { order: 1; }
-  .unavailable-summary { order: 2; }
-  .teams-in-field-panel { order: 3; }
-  .queue-panel { order: 4; }
-  .goalkeeper-panel { order: 5; }
-  .teams-waiting-panel { order: 6; }
-  .controls-panel { order: 7; }
-
-  .history-panel,
-  .unavailable-summary,
-  .teams-in-field-panel,
-  .queue-panel,
-  .goalkeeper-panel,
-  .teams-waiting-panel,
-  .controls-panel {
-    min-width: 0;
-    width: 100%;
-  }
-
+@media (max-width: 1024px) {
   .app-tabs {
     flex-wrap: nowrap;
     overflow-x: auto;
@@ -1362,16 +1412,11 @@ textarea {
 }
 
 @media (max-width: 640px) {
-  .app-main {
-    display: flex;
-    flex-direction: column;
-  }
-
   .app-container {
     padding: 12px;
     padding-left: max(12px, env(safe-area-inset-left, 0px));
     padding-right: max(12px, env(safe-area-inset-right, 0px));
-    padding-bottom: max(12px, env(safe-area-inset-bottom, 0px));
+    padding-bottom: calc(76px + env(safe-area-inset-bottom, 0px));
   }
 
   .match-buttons {
@@ -1698,38 +1743,6 @@ textarea {
 }
 
 /* ---------- Banner cronômetro de partida ---------- */
-.match-countdown-banner {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: center;
-  gap: 12px 20px;
-  padding: 12px 16px;
-  margin-bottom: var(--espacamento);
-  background: var(--cor-painel);
-  border: 1px solid var(--cor-borda);
-  border-radius: var(--raio-borda);
-  box-shadow: var(--sombra);
-}
-
-.match-countdown-banner-label {
-  font-size: 0.9rem;
-  color: var(--cor-texto-secundario);
-  text-align: center;
-}
-
-.match-countdown-banner-time {
-  font-size: 1.75rem;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: 0.04em;
-  color: var(--cor-acao-texto);
-}
-
-.match-countdown-banner-time.match-countdown-expired {
-  color: var(--cor-aviso);
-}
-
 .match-timer-row {
   display: flex;
   flex-direction: column;
@@ -1780,6 +1793,69 @@ textarea {
   font-size: 0.78rem;
   color: var(--cor-texto-secundario);
   text-align: center;
+}
+
+.timer-strip {
+  display: grid;
+  gap: var(--espaco-2);
+}
+
+.timer-main-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--espaco-2) var(--espaco-4);
+}
+
+.panel .timer-heading h2 {
+  margin-bottom: 0;
+  padding-bottom: 0;
+  border-bottom: none;
+}
+
+.timer-target {
+  margin: 2px 0 0;
+  font-size: var(--tipo-ui);
+  color: var(--cor-texto-secundario);
+}
+
+.timer-strip .controls-timer-display {
+  padding: 0;
+  font-size: clamp(1.75rem, 1.4rem + 1vw, 2.25rem);
+  line-height: 1;
+}
+
+.timer-strip .controls-timer-display--idle {
+  color: var(--cor-texto-secundario);
+}
+
+.timer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--espaco-2);
+}
+
+.timer-presets {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--espaco-2);
+  padding-top: var(--espaco-2);
+  border-top: 1px solid var(--cor-borda);
+}
+
+.timer-presets .btn {
+  min-height: 44px;
+}
+
+.timer-custom-label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: var(--tipo-meta);
+  color: var(--cor-texto-secundario);
 }
 
 .controls-timer-section .controls-timer-pick-row {
