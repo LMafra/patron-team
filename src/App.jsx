@@ -49,6 +49,7 @@ import { supabase } from './lib/supabaseClient.js';
 import { clearLocalAppCache } from './api/localDataClear.js';
 import { sortWaitingTeamsForRound } from './domain/waitingQueueOrder.js';
 import { buildTeamLabelById, labelMatchSide } from './domain/teamLabels.js';
+import { matchPhase } from './domain/matchPhase.js';
 import QueueList from './components/QueueList.jsx';
 import WaitingTeamsList from './components/WaitingTeamsList.jsx';
 import GoalkeeperQueuePanel from './components/GoalkeeperQueuePanel.jsx';
@@ -927,9 +928,10 @@ export default function App() {
   const bannerRemainingMs = bannerMatch?.countdownEndsAt
     ? new Date(bannerMatch.countdownEndsAt).getTime() - clockNow
     : 0;
+  const phase = matchPhase(matches, activeRoundId, clockNow);
 
   return (
-    <div className="app-container">
+    <div className="app-container" data-match-phase={phase}>
       <Toaster position="top-right" toastOptions={TOAST_OPTIONS} />
 
       <div className="app-top-bar">
@@ -993,6 +995,8 @@ export default function App() {
             onClearLocalCache={handleClearLocalCache}
             onRunMaintenance={handleRunMaintenance}
             activeRoundId={activeRoundId}
+            matchPhase={phase}
+            formTeamsReady={linePlayersWithoutTeam >= teamSize}
             teamSize={teamSize}
             onTeamSizeChange={setTeamSize}
             timerMatchOptions={timerMatchOptions}

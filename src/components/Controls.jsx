@@ -31,6 +31,8 @@ export default function Controls({
   onClearLocalCache,
   onRunMaintenance,
   activeRoundId,
+  matchPhase = 'setup',
+  formTeamsReady = false,
   teamSize,
   onTeamSizeChange,
   timerMatchOptions = [],
@@ -135,7 +137,12 @@ export default function Controls({
 
   return (
     <div className="panel controls-panel" data-testid="controls-panel">
-      <h2>Controles</h2>
+      <div className="panel-heading">
+        <h2>Controles</h2>
+        <span className="panel-heading-status" data-testid="match-phase-label">
+          {matchPhase === 'live' ? 'Partida em curso' : 'Montagem'}
+        </span>
+      </div>
       {!canAct && <p className="info-message">Carregando rodada…</p>}
 
       <section className="control-section">
@@ -162,7 +169,7 @@ export default function Controls({
           />
           <button
             type="submit"
-            className="btn btn-primary"
+            className="btn btn-primary btn-add-player"
             disabled={!canAct}
             data-testid="add-player-submit"
           >
@@ -213,7 +220,9 @@ export default function Controls({
           <button
             type="button"
             onClick={() => onFormTeam(teamSize)}
-            className="btn btn-success"
+            className={`btn btn-form-teams ${
+              matchPhase === 'setup' && formTeamsReady ? 'btn-success' : 'btn-outline'
+            }`}
             disabled={!canAct}
             data-testid="form-team-button"
           >
@@ -282,7 +291,7 @@ export default function Controls({
                     <button
                       key={m}
                       type="button"
-                      className="btn btn-primary btn-sm"
+                      className="btn btn-outline btn-sm"
                       data-testid={`controls-timer-preset-${m}`}
                       onClick={() => onTimerPresetStart(timerTargetMatch.id, m)}
                     >
@@ -315,7 +324,7 @@ export default function Controls({
                   </button>
                   <button
                     type="button"
-                    className="btn btn-success btn-sm"
+                    className="btn btn-outline btn-sm"
                     data-testid="controls-timer-start"
                     onClick={() => onTimerStart(timerTargetMatch.id)}
                   >
@@ -335,7 +344,7 @@ export default function Controls({
         </p>
         <button
           type="button"
-          className="btn btn-primary"
+          className="btn btn-outline"
           disabled={!canAct || timerMatchOptions.length > 0}
           onClick={() => onScheduleNext()}
           data-testid="schedule-next-button"

@@ -132,21 +132,21 @@ export default function MatchHistory({
                   <div className="match-line-finalize">
                     <button
                       type="button"
-                      className="btn btn-match btn-a-win"
+                      className="btn btn-match btn-match-outcome btn-a-win"
                       onClick={() => setPendingResult({ match, result: 'A_win' })}
                     >
                       Time A venceu
                     </button>
                     <button
                       type="button"
-                      className="btn btn-match btn-b-win"
+                      className="btn btn-match btn-match-outcome btn-b-win"
                       onClick={() => setPendingResult({ match, result: 'B_win' })}
                     >
                       Time B venceu
                     </button>
                     <button
                       type="button"
-                      className="btn btn-match btn-draw"
+                      className="btn btn-match btn-match-outcome btn-draw"
                       onClick={() => setPendingResult({ match, result: 'draw' })}
                     >
                       Empate

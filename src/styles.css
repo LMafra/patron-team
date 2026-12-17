@@ -255,6 +255,34 @@ textarea {
   color: var(--cor-texto);
 }
 
+.panel-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--espaco-2);
+  margin-bottom: var(--espaco-3);
+  padding-bottom: var(--espaco-2);
+  border-bottom: 2px solid var(--cor-borda);
+}
+
+.panel .panel-heading h2 {
+  margin-bottom: 0;
+  padding-bottom: 0;
+  border-bottom: none;
+}
+
+.panel-heading-status {
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--cor-texto-secundario);
+}
+
+[data-match-phase='live'] .panel-heading-status {
+  color: var(--cor-acao-texto);
+}
+
 .empty-message {
   color: var(--cor-texto-secundario);
   text-align: left;
@@ -439,6 +467,33 @@ textarea {
 .btn-a-win {
   background-color: var(--cor-result-a);
   color: var(--cor-on-result);
+}
+
+[data-match-phase='setup'] .btn-match-outcome {
+  background-color: transparent;
+  border: 1px solid var(--cor-borda);
+}
+
+[data-match-phase='setup'] .btn-match-outcome.btn-a-win {
+  color: var(--cor-result-a-text);
+}
+
+[data-match-phase='setup'] .btn-match-outcome.btn-b-win {
+  color: var(--cor-result-b-text);
+}
+
+[data-match-phase='setup'] .btn-match-outcome.btn-draw {
+  color: var(--cor-result-draw-text);
+}
+
+[data-match-phase='setup'] .btn-match-outcome:hover:not(:disabled) {
+  background-color: var(--cor-surface-hover);
+}
+
+[data-match-phase='live'] .add-player-form:not(:focus-within) .btn-add-player {
+  background-color: transparent;
+  border: 1px solid var(--cor-primaria);
+  color: var(--cor-acao-texto);
 }
 
 .btn-draw {
