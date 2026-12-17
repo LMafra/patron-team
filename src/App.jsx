@@ -891,7 +891,7 @@ export default function App() {
       setStatsModalMatch(null);
       setTimerTargetMatchId(null);
       await refreshData();
-      toast.success('Cache local limpo. Nova rodada criada.');
+      toast.success('Cache local da noite limpo');
     } catch (err) {
       console.error('handleClearLocalCache:', err);
       toast.error(`Erro ao limpar cache: ${err.message}`);

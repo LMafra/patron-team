@@ -8,8 +8,10 @@ import { formatCountdownRemainingMs } from '../domain/countdownFormat.js';
 import { teamSizeFromInput } from '../domain/teamSize.js';
 import ConfirmDialog from './ConfirmDialog.jsx';
 
-const CLEAR_CACHE_CONFIRM_MESSAGE =
+const IMPORT_CONFIRM_MESSAGE =
   'Apagar todos os dados locais (fila, times, partidas)? Não afeta a nuvem. Exporte antes se precisar do backup.';
+const CLEAR_NIGHT_CONFIRM_MESSAGE =
+  'Isso apaga a fila, os times formados e os resultados desta rodada salvos apenas neste navegador. Se você não enviou um backup para a nuvem, esses dados serão perdidos.';
 
 /**
  * Controles: jogadores, formar todos os times possíveis (limite N), agendar próxima partida, backup.
@@ -370,7 +372,7 @@ export default function Controls({
             className="btn btn-outline"
             data-testid="export-data-button"
           >
-            Enviar para nuvem
+            Enviar backup
           </button>
           <button
             type="button"
@@ -378,55 +380,61 @@ export default function Controls({
             className="btn btn-outline"
             data-testid="import-data-button"
           >
-            Importar dados
+            Importar backup
           </button>
-          <button
-            type="button"
-            onClick={onExportPlayers}
-            className="btn btn-outline"
-            data-testid="export-players-button"
-          >
-            Baixar jogadores
-          </button>
-          <button
-            type="button"
-            onClick={() => rosterInputRef.current?.click()}
-            className="btn btn-outline"
-            data-testid="import-players-button"
-          >
-            Enviar jogadores
-          </button>
-          <button
-            type="button"
-            onClick={onRegisterPelada}
-            className="btn btn-outline"
-            data-testid="register-pelada-button"
-          >
-            Presença de hoje
-          </button>
-          <button
-            type="button"
-            onClick={() => setShowClearCacheConfirm(true)}
-            className="btn btn-outline"
-            data-testid="clear-local-cache-button"
-          >
-            Limpar cache local
-          </button>
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept=".json"
-            style={{ display: 'none' }}
-            onChange={handleImportFile}
-          />
-          <input
-            ref={rosterInputRef}
-            type="file"
-            accept=".json,application/json"
-            style={{ display: 'none' }}
-            onChange={handleRosterFile}
-          />
         </div>
+        <details className="cloud-more" data-testid="cloud-more">
+          <summary>Mais opções da rodada</summary>
+          <div className="backup-buttons">
+            <button
+              type="button"
+              onClick={onExportPlayers}
+              className="btn btn-ghost"
+              data-testid="export-players-button"
+            >
+              Baixar jogadores
+            </button>
+            <button
+              type="button"
+              onClick={() => rosterInputRef.current?.click()}
+              className="btn btn-ghost"
+              data-testid="import-players-button"
+            >
+              Enviar jogadores
+            </button>
+            <button
+              type="button"
+              onClick={onRegisterPelada}
+              className="btn btn-ghost"
+              data-testid="register-pelada-button"
+            >
+              Presença de hoje
+            </button>
+          </div>
+        </details>
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept=".json"
+          style={{ display: 'none' }}
+          onChange={handleImportFile}
+        />
+        <input
+          ref={rosterInputRef}
+          type="file"
+          accept=".json,application/json"
+          style={{ display: 'none' }}
+          onChange={handleRosterFile}
+        />
+        <hr className="cloud-divider" />
+        <button
+          type="button"
+          onClick={() => setShowClearCacheConfirm(true)}
+          className="btn btn-ghost btn-ghost-danger"
+          data-testid="clear-local-cache-button"
+        >
+          Limpar cache local
+        </button>
         <p className="info-message subtle">
           Remove dados do navegador (IndexedDB). Não apaga o backup enviado para a nuvem.
         </p>
@@ -472,10 +480,11 @@ export default function Controls({
         ) : null}
         {pendingImport && (
           <ConfirmDialog
-            title="Importar dados"
-            message={CLEAR_CACHE_CONFIRM_MESSAGE}
+            title="Importar backup"
+            message={IMPORT_CONFIRM_MESSAGE}
             confirmLabel="Apagar dados locais"
             cancelLabel="Cancelar"
+            destructive
             onCancel={() => setPendingImport(null)}
             onConfirm={() => {
               const json = pendingImport;
@@ -486,10 +495,11 @@ export default function Controls({
         )}
         {showClearCacheConfirm && (
           <ConfirmDialog
-            title="Limpar cache local"
-            message={CLEAR_CACHE_CONFIRM_MESSAGE}
-            confirmLabel="Apagar dados locais"
+            title="Limpar noite local?"
+            message={CLEAR_NIGHT_CONFIRM_MESSAGE}
+            confirmLabel="Limpar noite local"
             cancelLabel="Cancelar"
+            destructive
             onCancel={() => setShowClearCacheConfirm(false)}
             onConfirm={() => {
               setShowClearCacheConfirm(false);

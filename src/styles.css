@@ -73,6 +73,7 @@
   --cor-result-draw-text: #3d4a57;
   --cor-btn-secondary: #5a6a7a;
   --cor-perigo-escuro: #991b1b;
+  --cor-on-perigo: #ffffff;
   --cor-danger-outline: #b91c1c;
   --cor-focus-ring: #1d4e89;
 
@@ -586,6 +587,56 @@ textarea {
   display: flex;
   gap: 8px;
   flex-wrap: wrap;
+}
+
+.cloud-more {
+  margin-top: var(--espaco-2);
+}
+
+.cloud-more summary {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  cursor: pointer;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--cor-texto-secundario);
+}
+
+.cloud-more summary:hover {
+  color: var(--cor-texto);
+}
+
+.cloud-divider {
+  margin: var(--espaco-3) 0 var(--espaco-2);
+  border: none;
+  border-top: 1px solid var(--cor-borda);
+}
+
+.btn-ghost {
+  background-color: transparent;
+  color: var(--cor-texto-secundario);
+  border: 1px solid transparent;
+}
+
+.btn-ghost:hover:not(:disabled) {
+  background-color: var(--cor-surface-hover);
+  color: var(--cor-texto);
+}
+
+.btn-ghost-danger:hover:not(:disabled),
+.btn-ghost-danger:focus-visible {
+  background-color: var(--cor-tint-danger);
+  color: var(--cor-perigo-texto);
+}
+
+.btn-danger-solid {
+  background-color: var(--cor-perigo);
+  color: var(--cor-on-perigo);
+}
+
+.btn-danger-solid:hover:not(:disabled) {
+  background-color: var(--cor-perigo-escuro);
 }
 
 .cloud-account {
