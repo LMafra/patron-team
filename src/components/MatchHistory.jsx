@@ -1,5 +1,9 @@
 import React from 'react';
 import { labelMatchSide } from '../domain/teamLabels.js';
+import {
+  eligibleExternalGoalkeeperIds,
+  getFieldRosterIds,
+} from '../domain/goalkeeperEligibility.js';
 import QuickGoalBoard from './QuickGoalBoard.jsx';
 
 /**
@@ -60,10 +64,32 @@ export default function MatchHistory({
   const quickGoalSides = (match) => {
     const s = matchScores?.[match.id];
     const events = match.events || [];
+    const { idsA, idsB } = getFieldRosterIds(match, teamMap[match.teamA], teamMap[match.teamB]);
+    const goalkeepersFor = (teamId, own, other) => {
+      if (own) return [own];
+      return eligibleExternalGoalkeeperIds(match, teams, players, teamId, idsA, idsB)
+        .filter((id) => playerById[id]?.goalkeeperOnly && id !== other)
+        .sort((x, y) => playerName(x).localeCompare(playerName(y), 'pt-BR'));
+    };
     return [
-      { key: 'a', teamId: match.teamA, roster: match.rosterA, score: s?.scoreA ?? 0, letter: 'A' },
-      { key: 'b', teamId: match.teamB, roster: match.rosterB, score: s?.scoreB ?? 0, letter: 'B' },
+      {
+        key: 'a',
+        teamId: match.teamA,
+        roster: match.rosterA,
+        score: s?.scoreA ?? 0,
+        letter: 'A',
+        goalkeepers: goalkeepersFor(match.teamA, s?.goalkeeperA, s?.goalkeeperB),
+      },
+      {
+        key: 'b',
+        teamId: match.teamB,
+        roster: match.rosterB,
+        score: s?.scoreB ?? 0,
+        letter: 'B',
+        goalkeepers: goalkeepersFor(match.teamB, s?.goalkeeperB, s?.goalkeeperA),
+      },
     ].map((side) => ({
+      goalkeepers: side.goalkeepers,
       key: side.key,
       teamId: side.teamId,
       name: teamMap[side.teamId]?.displayName?.trim() || `Time ${side.letter}`,

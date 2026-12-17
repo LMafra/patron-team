@@ -195,6 +195,8 @@ describe('loadNightSnapshot', () => {
       teamB: 'team-b',
       scoreA: 3,
       scoreB: 0,
+      goalkeeperA: null,
+      goalkeeperB: null,
     });
   });
 });

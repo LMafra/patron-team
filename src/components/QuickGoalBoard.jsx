@@ -1,5 +1,22 @@
 import React, { useState } from 'react';
 
+function PlayerOptions({ side, playerName, exclude }) {
+  const field = side.roster.filter((id) => id !== exclude);
+  const goalkeepers = (side.goalkeepers || []).filter((id) => id !== exclude);
+  const option = (id) => (
+    <option key={id} value={id}>
+      {playerName(id)}
+    </option>
+  );
+  if (goalkeepers.length === 0) return field.map(option);
+  return (
+    <>
+      <optgroup label="Linha">{field.map(option)}</optgroup>
+      <optgroup label="Goleiros">{goalkeepers.map(option)}</optgroup>
+    </>
+  );
+}
+
 function QuickGoalSide({ matchId, side, playerName, onAddGoal, onRemoveGoal }) {
   const [scorerId, setScorerId] = useState('');
   const [assistId, setAssistId] = useState('');
@@ -31,11 +48,7 @@ function QuickGoalSide({ matchId, side, playerName, onAddGoal, onRemoveGoal }) {
           onChange={(e) => setScorerId(e.target.value)}
         >
           <option value="">Quem marcou?</option>
-          {side.roster.map((id) => (
-            <option key={id} value={id}>
-              {playerName(id)}
-            </option>
-          ))}
+          <PlayerOptions side={side} playerName={playerName} />
         </select>
       </label>
       <label className="quick-goal-field" htmlFor={assistSelectId}>
@@ -47,13 +60,7 @@ function QuickGoalSide({ matchId, side, playerName, onAddGoal, onRemoveGoal }) {
           onChange={(e) => setAssistId(e.target.value)}
         >
           <option value="">Sem assist.</option>
-          {side.roster
-            .filter((id) => id !== scorerId)
-            .map((id) => (
-              <option key={id} value={id}>
-                {playerName(id)}
-              </option>
-            ))}
+          <PlayerOptions side={side} playerName={playerName} exclude={scorerId} />
         </select>
       </label>
       <button

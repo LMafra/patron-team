@@ -2032,12 +2032,21 @@ function matchScoresForMatches(matches, allStats, roundId) {
   if (!matches.length) return {};
   const byMatchId = {};
   for (const m of matches) {
-    byMatchId[m.id] = { teamA: m.teamA, teamB: m.teamB, scoreA: 0, scoreB: 0 };
+    byMatchId[m.id] = {
+      teamA: m.teamA,
+      teamB: m.teamB,
+      scoreA: 0,
+      scoreB: 0,
+      goalkeeperA: null,
+      goalkeeperB: null,
+    };
   }
   for (const s of allStats || []) {
     if (s.roundId !== roundId) continue;
     const row = byMatchId[s.matchId];
     if (!row) continue;
+    if (s.wasGoalkeeper && s.teamId === row.teamA) row.goalkeeperA = s.playerId;
+    if (s.wasGoalkeeper && s.teamId === row.teamB) row.goalkeeperB = s.playerId;
     const g = Number(s.goals) || 0;
     const og = Number(s.ownGoals) || 0;
     if (s.teamId === row.teamA) {
@@ -2772,39 +2781,40 @@ function quickGoalStatId(matchId, teamId, playerId) {
 }
 
 /**
- * Soma `delta` em `field` da linha de stats do jogador; cria a linha ao subir e apaga ao zerar
- * (linha de goleiro externo fica, porque guarda wasGoalkeeper).
+ * Soma `delta` em `field` da linha do jogador (mapa já carregado da transação) e grava.
+ * Linha vazia some; linha de goleiro só some se `dropEmptyGoalkeeper` (criada pelo gol rápido).
  */
-function bumpStatInStore(statsStore, match, teamId, playerId, field, delta) {
+function bumpStat(ctx, teamId, playerId, field, delta, { asGoalkeeper = false, dropEmptyGoalkeeper = false } = {}) {
+  const { match, statsById, statsStore } = ctx;
   const id = quickGoalStatId(match.id, teamId, playerId);
-  const req = statsStore.get(id);
-  req.onsuccess = () => {
-    const row = req.result || {
-      id,
-      roundId: match.roundId,
-      matchId: match.id,
-      teamId,
-      playerId,
-      goals: 0,
-      assists: 0,
-      ownGoals: 0,
-      wasGoalkeeper: false,
-    };
-    const next = { ...row, [field]: Math.max(0, (Number(row[field]) || 0) + delta) };
-    const empty = !next.goals && !next.assists && !next.ownGoals && !next.wasGoalkeeper;
-    if (empty) {
-      if (req.result) statsStore.delete(id);
-      return;
-    }
-    statsStore.put(next);
+  const existing = statsById.get(id);
+  const row = existing || {
+    id,
+    roundId: match.roundId,
+    matchId: match.id,
+    teamId,
+    playerId,
+    goals: 0,
+    assists: 0,
+    ownGoals: 0,
+    wasGoalkeeper: asGoalkeeper,
   };
+  const next = { ...row, [field]: Math.max(0, (Number(row[field]) || 0) + delta) };
+  const noNumbers = !next.goals && !next.assists && !next.ownGoals;
+  if (noNumbers && (!next.wasGoalkeeper || dropEmptyGoalkeeper)) {
+    if (existing) statsStore.delete(id);
+    statsById.delete(id);
+    return;
+  }
+  statsStore.put(next);
+  statsById.set(id, next);
 }
 
 function quickGoalTx(matchId, mutate) {
   return openDB().then(
     (db) =>
       new Promise((resolve, reject) => {
-        const tx = db.transaction(['matches', 'teams', 'player_stats'], 'readwrite');
+        const tx = db.transaction(['matches', 'teams', 'players', 'player_stats'], 'readwrite');
         const matchesStore = tx.objectStore('matches');
         const statsStore = tx.objectStore('player_stats');
         let failure = null;
@@ -2820,17 +2830,30 @@ function quickGoalTx(matchId, mutate) {
             fail(new Error('Gol rápido só vale para partida agendada.'));
             return;
           }
-          const teamsStore = tx.objectStore('teams');
-          const tA = teamsStore.get(match.teamA);
-          tA.onsuccess = () => {
-            const tB = teamsStore.get(match.teamB);
-            tB.onsuccess = () => {
-              try {
-                const rosters = getFieldRosterIds(match, tA.result, tB.result);
-                outcome = mutate({ match, rosters, matchesStore, statsStore });
-              } catch (err) {
-                fail(err);
-              }
+          const teamsReq = tx.objectStore('teams').getAll();
+          teamsReq.onsuccess = () => {
+            const playersReq = tx.objectStore('players').getAll();
+            playersReq.onsuccess = () => {
+              const statsReq = statsStore.index('matchId').getAll(match.id);
+              statsReq.onsuccess = () => {
+                const teams = teamsReq.result || [];
+                const byId = (id) => teams.find((t) => t.id === id);
+                const rosters = getFieldRosterIds(match, byId(match.teamA), byId(match.teamB));
+                const statsById = new Map((statsReq.result || []).map((r) => [r.id, r]));
+                try {
+                  outcome = mutate({
+                    match,
+                    rosters,
+                    teams: teams.filter((t) => t.roundId === match.roundId),
+                    players: playersReq.result || [],
+                    statsById,
+                    matchesStore,
+                    statsStore,
+                  });
+                } catch (err) {
+                  fail(err);
+                }
+              };
             };
           };
         };
@@ -2844,42 +2867,79 @@ function quickGoalTx(matchId, mutate) {
   );
 }
 
+function goalkeeperOfSide(statsById, teamId) {
+  for (const row of statsById.values()) {
+    if (row.teamId === teamId && row.wasGoalkeeper) return row.playerId;
+  }
+  return null;
+}
+
 /**
  * Grava um gol no placar da partida agendada: evento em `match.events` e +1 em player_stats
- * (gol do autor, assistência do parceiro do mesmo lado). Assistência igual ao autor é ignorada.
+ * (gol do autor, assistência do parceiro do mesmo lado). Autor ou assistência podem ser o
+ * goleiro externo do lado (mesmas regras do modal de stats). Assistência igual ao autor é ignorada.
  */
 export async function recordQuickGoal(matchId, { teamId, scorerId, assistId = null }) {
   if (!scorerId) throw new Error('Selecione quem marcou o gol.');
-  return quickGoalTx(matchId, ({ match, rosters, matchesStore, statsStore }) => {
+  return quickGoalTx(matchId, (ctx) => {
+    const { match, rosters, teams, players, statsById, matchesStore } = ctx;
     if (teamId !== match.teamA && teamId !== match.teamB) {
       throw new Error('O gol tem de ser de um dos times da partida.');
     }
+    const otherTeamId = teamId === match.teamA ? match.teamB : match.teamA;
     const roster = (teamId === match.teamA ? rosters.idsA : rosters.idsB).map(String);
-    if (!roster.includes(String(scorerId))) {
-      throw new Error('Quem marcou tem de estar no elenco desse time.');
+    let sideGoalkeeper = goalkeeperOfSide(statsById, teamId);
+
+    const roleOf = (playerId) => {
+      if (roster.includes(String(playerId))) return 'field';
+      if (sideGoalkeeper && String(sideGoalkeeper) === String(playerId)) return 'goalkeeper';
+      if (sideGoalkeeper) return null;
+      if (isOnEitherFieldRoster(playerId, rosters.idsA, rosters.idsB)) return null;
+      if (String(goalkeeperOfSide(statsById, otherTeamId)) === String(playerId)) return null;
+      if (!isEligibleExternalGoalkeeper(playerId, match, teams, players)) return null;
+      return 'goalkeeper';
+    };
+
+    const scorerRole = roleOf(scorerId);
+    if (!scorerRole) {
+      throw new Error('Quem marcou tem de estar no elenco ou ser o goleiro desse time.');
     }
+    if (scorerRole === 'goalkeeper') sideGoalkeeper = scorerId;
     const assist =
-      assistId && String(assistId) !== String(scorerId) && roster.includes(String(assistId))
-        ? assistId
-        : null;
+      assistId && String(assistId) !== String(scorerId) && roleOf(assistId) ? assistId : null;
+
+    const goalkeeperRowsCreated = [];
+    const bump = (playerId, field) => {
+      const asGoalkeeper = !roster.includes(String(playerId));
+      if (asGoalkeeper && !statsById.has(quickGoalStatId(match.id, teamId, playerId))) {
+        goalkeeperRowsCreated.push(playerId);
+      }
+      bumpStat(ctx, teamId, playerId, field, 1, { asGoalkeeper });
+    };
+    bump(scorerId, 'goals');
+    if (assist) bump(assist, 'assists');
+
     const event = { id: crypto.randomUUID(), teamId, scorerId, assistId: assist };
+    if (goalkeeperRowsCreated.length) event.goalkeeperRowsCreated = goalkeeperRowsCreated;
     matchesStore.put({ ...match, events: [...(match.events || []), event] });
-    bumpStatInStore(statsStore, match, teamId, scorerId, 'goals', 1);
-    if (assist) bumpStatInStore(statsStore, match, teamId, assist, 'assists', 1);
     return event;
   });
 }
 
 /** Remove um gol rápido e desfaz a soma em player_stats. */
 export async function removeQuickGoal(matchId, eventId) {
-  return quickGoalTx(matchId, ({ match, matchesStore, statsStore }) => {
+  return quickGoalTx(matchId, (ctx) => {
+    const { match, matchesStore } = ctx;
     const event = (match.events || []).find((e) => e.id === eventId);
     if (!event) throw new Error('Gol não encontrado nesta partida.');
+    const created = new Set((event.goalkeeperRowsCreated || []).map(String));
+    const undo = (playerId, field) =>
+      bumpStat(ctx, event.teamId, playerId, field, -1, {
+        dropEmptyGoalkeeper: created.has(String(playerId)),
+      });
     matchesStore.put({ ...match, events: match.events.filter((e) => e.id !== eventId) });
-    bumpStatInStore(statsStore, match, event.teamId, event.scorerId, 'goals', -1);
-    if (event.assistId) {
-      bumpStatInStore(statsStore, match, event.teamId, event.assistId, 'assists', -1);
-    }
+    undo(event.scorerId, 'goals');
+    if (event.assistId) undo(event.assistId, 'assists');
     return event;
   });
 }
