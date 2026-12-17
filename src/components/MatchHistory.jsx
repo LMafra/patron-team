@@ -1,13 +1,6 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { labelMatchSide } from '../domain/teamLabels.js';
-import ConfirmDialog from './ConfirmDialog.jsx';
 import QuickGoalBoard from './QuickGoalBoard.jsx';
-
-const RESULT_CONFIRM = {
-  A_win: { label: 'Time A venceu', message: 'Finalizar como Time A venceu?' },
-  B_win: { label: 'Time B venceu', message: 'Finalizar como Time B venceu?' },
-  draw: { label: 'Empate', message: 'Finalizar como empate?' },
-};
 
 /**
  * Histórico de partidas da rodada (finalizadas e agendadas) com placar numérico.
@@ -25,7 +18,6 @@ export default function MatchHistory({
   onQuickGoal,
   onRemoveQuickGoal,
 }) {
-  const [pendingResult, setPendingResult] = useState(null);
   const teamMap = {};
   for (const t of teams) {
     teamMap[t.id] = t;
@@ -170,21 +162,21 @@ export default function MatchHistory({
                     <button
                       type="button"
                       className="btn btn-match btn-match-outcome btn-a-win"
-                      onClick={() => setPendingResult({ match, result: 'A_win' })}
+                      onClick={() => onFinalizeResult(match, 'A_win')}
                     >
                       Time A venceu
                     </button>
                     <button
                       type="button"
                       className="btn btn-match btn-match-outcome btn-b-win"
-                      onClick={() => setPendingResult({ match, result: 'B_win' })}
+                      onClick={() => onFinalizeResult(match, 'B_win')}
                     >
                       Time B venceu
                     </button>
                     <button
                       type="button"
                       className="btn btn-match btn-match-outcome btn-draw"
-                      onClick={() => setPendingResult({ match, result: 'draw' })}
+                      onClick={() => onFinalizeResult(match, 'draw')}
                     >
                       Empate
                     </button>
@@ -199,19 +191,6 @@ export default function MatchHistory({
             </li>
           ))}
         </ul>
-      )}
-      {pendingResult && (
-        <ConfirmDialog
-          title="Confirmar resultado"
-          message={RESULT_CONFIRM[pendingResult.result].message}
-          confirmLabel={RESULT_CONFIRM[pendingResult.result].label}
-          onCancel={() => setPendingResult(null)}
-          onConfirm={() => {
-            const { match, result } = pendingResult;
-            setPendingResult(null);
-            onFinalizeResult?.(match, result);
-          }}
-        />
       )}
     </div>
   );

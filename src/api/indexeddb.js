@@ -3313,6 +3313,32 @@ export async function importData(json) {
   });
 }
 
+/**
+ * Regrava a noite exatamente como `exportData()` a capturou (Desfazer resultado).
+ * Diferente de `importData`, não cria rodada nem normaliza registros.
+ */
+export async function restoreNightSnapshot(snapshot) {
+  const stores = ['players', 'teams', 'matches', 'rounds', 'meta', 'player_stats'];
+  if (!snapshot || stores.some((name) => !Array.isArray(snapshot[name]))) {
+    throw new Error('Snapshot da noite inválido.');
+  }
+  const db = await openDB();
+  const tx = db.transaction(stores, 'readwrite');
+  for (const name of stores) {
+    const store = tx.objectStore(name);
+    store.clear();
+    for (const row of snapshot[name]) store.put(row);
+  }
+  return new Promise((resolve, reject) => {
+    tx.oncomplete = () => {
+      notifyChange('night_restored');
+      resolve();
+    };
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error || new Error('Transação abortada.'));
+  });
+}
+
 export function onChange(callback) {
   if (!broadcastChannel) {
     return () => {};

@@ -37,6 +37,8 @@ import {
   clearScheduledMatchCountdown,
   recordQuickGoal,
   removeQuickGoal,
+  restoreNightSnapshot,
+  getMatchScoresForRound,
 } from './api/indexeddb.js';
 import { exportToSupabase } from './api/cloudExport.js';
 import {
@@ -93,6 +95,8 @@ const EMPTY_NIGHT = {
   matchScores: {},
 };
 
+const UNDO_TOAST_MS = 6000;
+
 const TOAST_OPTIONS = {
   className: 'app-toast',
   duration: 4000,
@@ -134,6 +138,7 @@ export default function App() {
   const [pendingSnapshot, setPendingSnapshot] = useState(null);
   const timerExpiredRef = useRef(new Set());
   const cloudEmailRef = useRef(null);
+  const undoSnapshotRef = useRef(null);
 
   useEffect(() => {
     const id = setInterval(() => setClockNow(Date.now()), 1000);
@@ -472,10 +477,63 @@ export default function App() {
     }
   };
 
-  const handleFinalizeScheduled = async (matchId, result, tiebreakerWinnerTeamId = null) => {
+  const resultToastText = (match, result, score = { scoreA: 0, scoreB: 0 }) => {
+    const placar = `(${score.scoreA}×${score.scoreB})`;
+    if (result === 'draw') return `Empate registrado ${placar}`;
+    const winnerId = result === 'A_win' ? match.teamA : match.teamB;
+    const winner =
+      teams.find((t) => t.id === winnerId)?.displayName?.trim() ||
+      (result === 'A_win' ? 'Time A' : 'Time B');
+    return `Vitória: ${winner} ${placar}`;
+  };
+
+  const handleUndoResult = async (toastId) => {
+    const snapshot = undoSnapshotRef.current;
+    toast.dismiss(toastId);
+    if (!snapshot) return;
+    undoSnapshotRef.current = null;
     try {
+      await restoreNightSnapshot(snapshot);
+      await refreshData();
+      toast.success('Resultado desfeito. Partida restaurada em campo.');
+    } catch (err) {
+      toast.error(`Erro ao desfazer: ${err.message}`);
+    }
+  };
+
+  const showResultToast = (text) => {
+    const content = (t) => (
+      <span className="undo-toast">
+        <span className="undo-toast-text">{text}</span>
+        <button
+          type="button"
+          className="btn btn-outline undo-toast-btn"
+          data-testid="undo-result-button"
+          onClick={() => handleUndoResult(t.id)}
+          onFocus={() => toast(content, { id: t.id, duration: Infinity })}
+          onBlur={() => toast(content, { id: t.id, duration: UNDO_TOAST_MS })}
+        >
+          Desfazer
+        </button>
+      </span>
+    );
+    toast(content, { id: 'result-undo', duration: UNDO_TOAST_MS });
+  };
+
+  const handleFinalizeScheduled = async (matchId, result, tiebreakerWinnerTeamId = null) => {
+    const match = matches.find((m) => m.id === matchId);
+    const undoable = Boolean(match) && !tiebreakerWinnerTeamId;
+    try {
+      const snapshot = undoable ? await exportData() : null;
+      const scores = undoable ? await getMatchScoresForRound(match.roundId) : {};
       const saved = await finalizeMatch(matchId, result, { teamSize, tiebreakerWinnerTeamId });
-      toastFinalized(saved);
+      if (undoable) {
+        undoSnapshotRef.current = snapshot;
+        const skipped = saved?.scheduleSkipped ? ' A próxima partida não foi criada.' : '';
+        showResultToast(`${resultToastText(match, result, scores[matchId])}${skipped}`);
+      } else {
+        toastFinalized(saved);
+      }
       await refreshData();
     } catch (err) {
       toast.error(err.message);
@@ -964,7 +1022,11 @@ export default function App() {
 
   return (
     <div className="app-container" data-match-phase={phase}>
-      <Toaster position="top-right" toastOptions={TOAST_OPTIONS} />
+      <Toaster
+        position="top-right"
+        containerClassName="app-toaster"
+        toastOptions={TOAST_OPTIONS}
+      />
 
       <div className="app-top-bar">
         <ThemeToggle />

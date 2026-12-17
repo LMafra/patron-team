@@ -2713,3 +2713,33 @@ textarea {
   margin-top: 0.5rem;
 }
 
+
+/* ---------- Toast de resultado com Desfazer ---------- */
+.undo-toast {
+  display: flex;
+  align-items: center;
+  gap: var(--espaco-3);
+}
+
+.undo-toast-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.undo-toast-btn {
+  min-width: 44px;
+  min-height: 44px;
+  flex-shrink: 0;
+}
+
+@media (max-width: 1024px) {
+  .app-toaster {
+    top: 12px !important;
+    right: 12px !important;
+    left: 12px !important;
+  }
+
+  .app-toast {
+    max-width: calc(100vw - 24px) !important;
+  }
+}
