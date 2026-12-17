@@ -1503,6 +1503,15 @@ textarea {
   .app-container {
     padding-bottom: calc(76px + env(safe-area-inset-bottom, 0px));
   }
+
+  .input-number {
+    min-height: 44px;
+  }
+
+  .rebalance-details summary {
+    padding: 12px 0;
+    line-height: 20px;
+  }
 }
 
 @media (max-width: 1024px) {
