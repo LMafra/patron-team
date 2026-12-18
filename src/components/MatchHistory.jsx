@@ -1,12 +1,10 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { labelMatchSide } from '../domain/teamLabels.js';
-import ConfirmDialog from './ConfirmDialog.jsx';
-
-const RESULT_CONFIRM = {
-  A_win: { label: 'Time A venceu', message: 'Finalizar como Time A venceu?' },
-  B_win: { label: 'Time B venceu', message: 'Finalizar como Time B venceu?' },
-  draw: { label: 'Empate', message: 'Finalizar como empate?' },
-};
+import {
+  eligibleExternalGoalkeeperIds,
+  getFieldRosterIds,
+} from '../domain/goalkeeperEligibility.js';
+import QuickGoalBoard from './QuickGoalBoard.jsx';
 
 /**
  * Histórico de partidas da rodada (finalizadas e agendadas) com placar numérico.
@@ -20,8 +18,10 @@ export default function MatchHistory({
   onEditScheduledMatch,
   onDeleteMatch,
   onFinalizeResult,
+  players = [],
+  onQuickGoal,
+  onRemoveQuickGoal,
 }) {
-  const [pendingResult, setPendingResult] = useState(null);
   const teamMap = {};
   for (const t of teams) {
     teamMap[t.id] = t;
@@ -56,6 +56,49 @@ export default function MatchHistory({
     if (match.result === 'draw') return 'Empate';
     const winId = match.result === 'A_win' ? match.teamA : match.teamB;
     return `${teamWinName(winId, match)} venceu`;
+  };
+
+  const playerById = Object.fromEntries(players.map((p) => [p.id, p]));
+  const playerName = (id) => playerById[id]?.name || 'Jogador';
+
+  const quickGoalSides = (match) => {
+    const s = matchScores?.[match.id];
+    const events = match.events || [];
+    const { idsA, idsB } = getFieldRosterIds(match, teamMap[match.teamA], teamMap[match.teamB]);
+    const goalkeepersFor = (teamId, own, other) => {
+      if (own) return [own];
+      return eligibleExternalGoalkeeperIds(match, teams, players, teamId, idsA, idsB)
+        .filter((id) => playerById[id]?.goalkeeperOnly && id !== other)
+        .sort((x, y) => playerName(x).localeCompare(playerName(y), 'pt-BR'));
+    };
+    return [
+      {
+        key: 'a',
+        teamId: match.teamA,
+        roster: match.rosterA,
+        score: s?.scoreA ?? 0,
+        letter: 'A',
+        goalkeepers: goalkeepersFor(match.teamA, s?.goalkeeperA, s?.goalkeeperB),
+      },
+      {
+        key: 'b',
+        teamId: match.teamB,
+        roster: match.rosterB,
+        score: s?.scoreB ?? 0,
+        letter: 'B',
+        goalkeepers: goalkeepersFor(match.teamB, s?.goalkeeperB, s?.goalkeeperA),
+      },
+    ].map((side) => ({
+      goalkeepers: side.goalkeepers,
+      key: side.key,
+      teamId: side.teamId,
+      name: teamMap[side.teamId]?.displayName?.trim() || `Time ${side.letter}`,
+      score: side.score,
+      roster: teamMap[side.teamId]?.players?.length
+        ? teamMap[side.teamId].players
+        : side.roster || [],
+      events: events.filter((e) => e.teamId === side.teamId),
+    }));
   };
 
   const scoreLine = (match) => {
@@ -93,9 +136,21 @@ export default function MatchHistory({
                     <span className="badge-scheduled">Agendada</span>
                   )}
                 </div>
-                <div className="match-line-score">
-                  <span className="match-score-nums">{scoreLine(match)}</span>
-                </div>
+                {match.status === 'scheduled' && onQuickGoal ? (
+                  <QuickGoalBoard
+                    match={match}
+                    sides={quickGoalSides(match)}
+                    playerName={playerName}
+                    onAddGoal={(teamId, scorerId, assistId) =>
+                      onQuickGoal(match, { teamId, scorerId, assistId })
+                    }
+                    onRemoveGoal={(event) => onRemoveQuickGoal?.(match, event)}
+                  />
+                ) : (
+                  <div className="match-line-score">
+                    <span className="match-score-nums">{scoreLine(match)}</span>
+                  </div>
+                )}
                 <div className="match-line-time">
                   {new Date(match.timestamp).toLocaleString('pt-BR')}
                 </div>
@@ -132,22 +187,22 @@ export default function MatchHistory({
                   <div className="match-line-finalize">
                     <button
                       type="button"
-                      className="btn btn-match btn-a-win"
-                      onClick={() => setPendingResult({ match, result: 'A_win' })}
+                      className="btn btn-match btn-match-outcome btn-a-win"
+                      onClick={() => onFinalizeResult(match, 'A_win')}
                     >
                       Time A venceu
                     </button>
                     <button
                       type="button"
-                      className="btn btn-match btn-b-win"
-                      onClick={() => setPendingResult({ match, result: 'B_win' })}
+                      className="btn btn-match btn-match-outcome btn-b-win"
+                      onClick={() => onFinalizeResult(match, 'B_win')}
                     >
                       Time B venceu
                     </button>
                     <button
                       type="button"
-                      className="btn btn-match btn-draw"
-                      onClick={() => setPendingResult({ match, result: 'draw' })}
+                      className="btn btn-match btn-match-outcome btn-draw"
+                      onClick={() => onFinalizeResult(match, 'draw')}
                     >
                       Empate
                     </button>
@@ -162,19 +217,6 @@ export default function MatchHistory({
             </li>
           ))}
         </ul>
-      )}
-      {pendingResult && (
-        <ConfirmDialog
-          title="Confirmar resultado"
-          message={RESULT_CONFIRM[pendingResult.result].message}
-          confirmLabel={RESULT_CONFIRM[pendingResult.result].label}
-          onCancel={() => setPendingResult(null)}
-          onConfirm={() => {
-            const { match, result } = pendingResult;
-            setPendingResult(null);
-            onFinalizeResult?.(match, result);
-          }}
-        />
       )}
     </div>
   );

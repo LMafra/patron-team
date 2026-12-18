@@ -9,14 +9,7 @@ import {
 } from '../domain/goalkeeperEligibility.js';
 import { labelMatchSide } from '../domain/teamLabels.js';
 import { validateMatchPlayerStats } from '../domain/playerStatRules.js';
-import ConfirmDialog from './ConfirmDialog.jsx';
 import ModalFrame from './ModalFrame.jsx';
-
-const RESULT_CONFIRM = {
-  A_win: { label: 'Time A venceu', ending: 'Time A venceu' },
-  B_win: { label: 'Time B venceu', ending: 'Time B venceu' },
-  draw: { label: 'Empate', ending: 'empate' },
-};
 
 function StatStepper({ label, value, onDecrement, onIncrement }) {
   return (
@@ -194,7 +187,6 @@ export default function MatchStatsModal({
   const [gkStatsA, setGkStatsA] = useState({ goals: 0, assists: 0, ownGoals: 0 });
   const [gkStatsB, setGkStatsB] = useState({ goals: 0, assists: 0, ownGoals: 0 });
   const [saveErrors, setSaveErrors] = useState([]);
-  const [pendingResult, setPendingResult] = useState(null);
 
   const idsField = useMemo(() => getFieldRosterIds(match, teamA, teamB), [match, teamA, teamB]);
 
@@ -395,11 +387,10 @@ export default function MatchStatsModal({
     const ruleErrors = [...new Set(validateMatchPlayerStats(buildCombinedPayload()))];
     if (ruleErrors.length) {
       setSaveErrors(ruleErrors);
-      setPendingResult(null);
       return;
     }
     setSaveErrors([]);
-    setPendingResult(result);
+    handleSaveAndSetResult(result);
   };
 
   const handleSaveAndSetResult = async (result) => {
@@ -599,19 +590,6 @@ export default function MatchStatsModal({
         </div>
         </div>
       </div>
-      {pendingResult && (
-        <ConfirmDialog
-          title="Confirmar resultado"
-          message={`Salvar as stats e finalizar como ${RESULT_CONFIRM[pendingResult].ending}?`}
-          confirmLabel={RESULT_CONFIRM[pendingResult].label}
-          onCancel={() => setPendingResult(null)}
-          onConfirm={() => {
-            const result = pendingResult;
-            setPendingResult(null);
-            handleSaveAndSetResult(result);
-          }}
-        />
-      )}
     </ModalFrame>
   );
 }

@@ -4,8 +4,8 @@
   "description": "Gerenciador de fila de jogadores e times offline-first com IndexedDB",
   "start_url": "./",
   "display": "standalone",
-  "background_color": "#ffffff",
-  "theme_color": "#1a7f37",
+  "background_color": "#f3f5f8",
+  "theme_color": "#1d4e89",
   "lang": "pt-BR",
   "icons": [
     {

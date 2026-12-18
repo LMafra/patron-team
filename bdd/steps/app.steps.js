@@ -92,7 +92,7 @@ Then('I should see round statistics panel', async function () {
   ).toBeVisible();
 });
 
-When('I click Enviar para nuvem', async function () {
+When('I click Enviar backup', async function () {
   await this.page.click(appSelectors.controls.exportButton);
 });
 

@@ -25,7 +25,7 @@ function buttonByText(root, text) {
   return [...root.querySelectorAll('button')].find((button) => button.textContent.trim() === text);
 }
 
-describe('Enviar para nuvem sem sessão', () => {
+describe('Enviar backup sem sessão', () => {
   let container;
   let root;
 

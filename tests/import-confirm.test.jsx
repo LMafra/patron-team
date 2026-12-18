@@ -1,26 +1,20 @@
 import { describe, it, expect, afterEach, vi } from 'vitest';
 import { createRoot } from 'react-dom/client';
 import { act } from 'react';
-import Controls from '../src/components/Controls.jsx';
+import CloudPanel from '../src/components/CloudPanel.jsx';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
-function renderControls(onImport) {
+function renderCloud(onImport) {
   const container = document.createElement('div');
   document.body.appendChild(container);
   const root = createRoot(container);
   act(() => {
     root.render(
-      <Controls
-        onAddPlayer={() => {}}
-        onFormTeam={() => {}}
-        onScheduleNext={() => {}}
+      <CloudPanel
         onExport={() => {}}
         onImport={onImport}
         onClearLocalCache={() => {}}
-        activeRoundId="r1"
-        teamSize={5}
-        onTeamSizeChange={() => {}}
       />
     );
   });
@@ -56,7 +50,7 @@ describe('importar dados', () => {
 
   it('pede confirmação e só importa depois do sim', async () => {
     const onImport = vi.fn();
-    ({ container, root } = renderControls(onImport));
+    ({ container, root } = renderCloud(onImport));
     const payload = { players: [], teams: [], matches: [] };
 
     await chooseFile(container, payload);

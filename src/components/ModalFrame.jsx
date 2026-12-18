@@ -15,6 +15,7 @@ export default function ModalFrame({
   role = 'dialog',
   labelledBy,
   describedBy,
+  destructive = false,
   children,
 }) {
   const previouslyFocused = useRef(document.activeElement);
@@ -27,6 +28,7 @@ export default function ModalFrame({
     stack.push(entry);
     const previousOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
+    frameRef.current?.querySelector('[data-autofocus]')?.focus();
 
     const onKey = (event) => {
       if (stack[stack.length - 1] !== entry) return;
@@ -34,6 +36,14 @@ export default function ModalFrame({
         event.preventDefault();
         event.stopPropagation();
         entry.close();
+        return;
+      }
+      if (
+        event.key === 'Enter' &&
+        destructive &&
+        document.activeElement?.matches?.('[data-destructive-action]')
+      ) {
+        event.preventDefault();
         return;
       }
       if (event.key !== 'Tab') return;

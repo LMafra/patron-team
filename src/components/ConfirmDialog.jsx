@@ -3,12 +3,14 @@ import ModalFrame from './ModalFrame.jsx';
 
 /**
  * Diálogo de confirmação acessível (substitui window.confirm onde o nativo é bloqueado).
+ * `destructive`: foco inicial em Cancelar, Enter não confirma e o botão de confirmar fica vermelho.
  */
 export default function ConfirmDialog({
   title,
   message,
   confirmLabel = 'Confirmar',
   cancelLabel = 'Cancelar',
+  destructive = false,
   onConfirm,
   onCancel,
 }) {
@@ -19,6 +21,7 @@ export default function ConfirmDialog({
       role="alertdialog"
       labelledBy="confirm-dialog-title"
       describedBy="confirm-dialog-message"
+      destructive={destructive}
     >
       <div
         className="modal-content confirm-dialog"
@@ -29,10 +32,20 @@ export default function ConfirmDialog({
           {message}
         </p>
         <div className="modal-actions">
-          <button type="button" className="btn btn-outline" onClick={onCancel}>
+          <button
+            type="button"
+            className="btn btn-outline"
+            onClick={onCancel}
+            data-autofocus={destructive ? '' : undefined}
+          >
             {cancelLabel}
           </button>
-          <button type="button" className="btn btn-primary" onClick={onConfirm}>
+          <button
+            type="button"
+            className={destructive ? 'btn btn-danger-solid' : 'btn btn-primary'}
+            onClick={onConfirm}
+            data-destructive-action={destructive ? '' : undefined}
+          >
             {confirmLabel}
           </button>
         </div>

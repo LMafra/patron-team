@@ -35,6 +35,10 @@ import {
   setScheduledMatchTimerDuration,
   startScheduledMatchCountdown,
   clearScheduledMatchCountdown,
+  recordQuickGoal,
+  removeQuickGoal,
+  restoreNightSnapshot,
+  getMatchScoresForRound,
 } from './api/indexeddb.js';
 import { exportToSupabase } from './api/cloudExport.js';
 import {
@@ -49,6 +53,7 @@ import { supabase } from './lib/supabaseClient.js';
 import { clearLocalAppCache } from './api/localDataClear.js';
 import { sortWaitingTeamsForRound } from './domain/waitingQueueOrder.js';
 import { buildTeamLabelById, labelMatchSide } from './domain/teamLabels.js';
+import { matchPhase } from './domain/matchPhase.js';
 import QueueList from './components/QueueList.jsx';
 import WaitingTeamsList from './components/WaitingTeamsList.jsx';
 import GoalkeeperQueuePanel from './components/GoalkeeperQueuePanel.jsx';
@@ -66,7 +71,9 @@ import EditScheduledMatchModal from './components/EditScheduledMatchModal.jsx';
 import SubstitutePicker from './components/SubstitutePicker.jsx';
 import ConfirmDialog from './components/ConfirmDialog.jsx';
 import ThemeToggle from './components/ThemeToggle.jsx';
-import MatchCountdownBanner from './components/MatchCountdownBanner.jsx';
+import MatchTimerStrip from './components/MatchTimerStrip.jsx';
+import CloudPanel from './components/CloudPanel.jsx';
+import MobileQuickAdd from './components/MobileQuickAdd.jsx';
 import './styles.css';
 
 function toastFinalized(saved) {
@@ -87,6 +94,8 @@ const EMPTY_NIGHT = {
   globalStatsRows: [],
   matchScores: {},
 };
+
+const UNDO_TOAST_MS = 6000;
 
 const TOAST_OPTIONS = {
   className: 'app-toast',
@@ -129,6 +138,7 @@ export default function App() {
   const [pendingSnapshot, setPendingSnapshot] = useState(null);
   const timerExpiredRef = useRef(new Set());
   const cloudEmailRef = useRef(null);
+  const undoSnapshotRef = useRef(null);
 
   useEffect(() => {
     const id = setInterval(() => setClockNow(Date.now()), 1000);
@@ -393,10 +403,43 @@ export default function App() {
       toast.success(
         options.goalkeeperOnly
           ? `Goleiro "${name}" adicionado (só lista de goleiros).`
-          : `Jogador "${name}" adicionado à fila!`
+          : `Jogador ${name} entrou na fila`
       );
       await refreshData();
       await mirrorRoster(() => pushPlayers([created]));
+    } catch (err) {
+      toast.error(`Erro: ${err.message}`);
+    }
+  };
+
+  const playerNameById = (id) => players.find((p) => p.id === id)?.name || 'Jogador';
+
+  const handleQuickGoal = async (match, { teamId, scorerId, assistId }) => {
+    if (!scorerId) {
+      toast.error('Selecione quem marcou o gol.');
+      return false;
+    }
+    try {
+      const event = await recordQuickGoal(match.id, { teamId, scorerId, assistId });
+      const scorer = playerNameById(event.scorerId);
+      toast.success(
+        event.assistId
+          ? `Gol de ${scorer} (assist. ${playerNameById(event.assistId)}).`
+          : `Gol de ${scorer}.`
+      );
+      await refreshData();
+      return true;
+    } catch (err) {
+      toast.error(`Erro: ${err.message}`);
+      return false;
+    }
+  };
+
+  const handleRemoveQuickGoal = async (match, event) => {
+    try {
+      await removeQuickGoal(match.id, event.id);
+      toast.success(`Gol de ${playerNameById(event.scorerId)} removido.`);
+      await refreshData();
     } catch (err) {
       toast.error(`Erro: ${err.message}`);
     }
@@ -434,10 +477,63 @@ export default function App() {
     }
   };
 
-  const handleFinalizeScheduled = async (matchId, result, tiebreakerWinnerTeamId = null) => {
+  const resultToastText = (match, result, score = { scoreA: 0, scoreB: 0 }) => {
+    const placar = `(${score.scoreA}×${score.scoreB})`;
+    if (result === 'draw') return `Empate registrado ${placar}`;
+    const winnerId = result === 'A_win' ? match.teamA : match.teamB;
+    const winner =
+      teams.find((t) => t.id === winnerId)?.displayName?.trim() ||
+      (result === 'A_win' ? 'Time A' : 'Time B');
+    return `Vitória: ${winner} ${placar}`;
+  };
+
+  const handleUndoResult = async (toastId) => {
+    const snapshot = undoSnapshotRef.current;
+    toast.dismiss(toastId);
+    if (!snapshot) return;
+    undoSnapshotRef.current = null;
     try {
+      await restoreNightSnapshot(snapshot);
+      await refreshData();
+      toast.success('Resultado desfeito. Partida restaurada em campo.');
+    } catch (err) {
+      toast.error(`Erro ao desfazer: ${err.message}`);
+    }
+  };
+
+  const showResultToast = (text) => {
+    const content = (t) => (
+      <span className="undo-toast">
+        <span className="undo-toast-text">{text}</span>
+        <button
+          type="button"
+          className="btn btn-outline undo-toast-btn"
+          data-testid="undo-result-button"
+          onClick={() => handleUndoResult(t.id)}
+          onFocus={() => toast(content, { id: t.id, duration: Infinity })}
+          onBlur={() => toast(content, { id: t.id, duration: UNDO_TOAST_MS })}
+        >
+          Desfazer
+        </button>
+      </span>
+    );
+    toast(content, { id: 'result-undo', duration: UNDO_TOAST_MS });
+  };
+
+  const handleFinalizeScheduled = async (matchId, result, tiebreakerWinnerTeamId = null) => {
+    const match = matches.find((m) => m.id === matchId);
+    const undoable = Boolean(match) && !tiebreakerWinnerTeamId;
+    try {
+      const snapshot = undoable ? await exportData() : null;
+      const scores = undoable ? await getMatchScoresForRound(match.roundId) : {};
       const saved = await finalizeMatch(matchId, result, { teamSize, tiebreakerWinnerTeamId });
-      toastFinalized(saved);
+      if (undoable) {
+        undoSnapshotRef.current = snapshot;
+        const skipped = saved?.scheduleSkipped ? ' A próxima partida não foi criada.' : '';
+        showResultToast(`${resultToastText(match, result, scores[matchId])}${skipped}`);
+      } else {
+        toastFinalized(saved);
+      }
       await refreshData();
     } catch (err) {
       toast.error(err.message);
@@ -890,7 +986,7 @@ export default function App() {
       setStatsModalMatch(null);
       setTimerTargetMatchId(null);
       await refreshData();
-      toast.success('Cache local limpo. Nova rodada criada.');
+      toast.success('Cache local da noite limpo');
     } catch (err) {
       console.error('handleClearLocalCache:', err);
       toast.error(`Erro ao limpar cache: ${err.message}`);
@@ -912,25 +1008,25 @@ export default function App() {
   if (sideMatch?.teamA) sideByTeamId[sideMatch.teamA] = 'a';
   if (sideMatch?.teamB) sideByTeamId[sideMatch.teamB] = 'b';
 
-  const runningCountdowns = matches.filter(
-    (m) => m.status === 'scheduled' && m.countdownEndsAt
-  );
-  const bannerMatch =
-    runningCountdowns.length === 0
-      ? null
-      : runningCountdowns.length === 1
-        ? runningCountdowns[0]
-        : runningCountdowns.find((m) => m.id === timerTargetMatchId) || runningCountdowns[0];
-  const bannerSubtitle = bannerMatch
-    ? `${labelMatchSide(bannerMatch.teamA, 'A', teamById)} × ${labelMatchSide(bannerMatch.teamB, 'B', teamById)}`
-    : '';
-  const bannerRemainingMs = bannerMatch?.countdownEndsAt
-    ? new Date(bannerMatch.countdownEndsAt).getTime() - clockNow
-    : 0;
+  const phase = matchPhase(matches, activeRoundId, clockNow);
+  const linePlayers = players.filter((p) => !p.goalkeeperOnly);
+  const finalizedInRound = matches.filter(
+    (m) => m.status === 'finalized' && m.roundId === activeRoundId
+  ).length;
+  const matchAreaIdle = !matches.some((m) => m.roundId === activeRoundId);
+  const tabs = [
+    { id: 'queue', label: 'Fila e partidas', count: linePlayers.length },
+    { id: 'round', label: 'Estatísticas da rodada', count: finalizedInRound },
+    { id: 'global', label: 'Estatísticas globais', count: playersForGlobalStats.length },
+  ];
 
   return (
-    <div className="app-container">
-      <Toaster position="top-right" toastOptions={TOAST_OPTIONS} />
+    <div className="app-container" data-match-phase={phase}>
+      <Toaster
+        position="top-right"
+        containerClassName="app-toaster"
+        toastOptions={TOAST_OPTIONS}
+      />
 
       <div className="app-top-bar">
         <ThemeToggle />
@@ -943,58 +1039,40 @@ export default function App() {
         onRenameRound={handleRenameRound}
       />
 
-      {activeTab === 'queue' && bannerMatch && (
-        <MatchCountdownBanner subtitle={bannerSubtitle} remainingMs={bannerRemainingMs} />
-      )}
-
       <nav className="app-tabs">
-        <button
-          type="button"
-          data-testid="tab-queue"
-          className={`tab-btn ${activeTab === 'queue' ? 'tab-active' : ''}`}
-          onClick={() => setActiveTab('queue')}
-        >
-          Fila e partidas
-        </button>
-        <button
-          type="button"
-          data-testid="tab-round"
-          className={`tab-btn ${activeTab === 'round' ? 'tab-active' : ''}`}
-          onClick={() => setActiveTab('round')}
-        >
-          Estatísticas da rodada
-        </button>
-        <button
-          type="button"
-          data-testid="tab-global"
-          className={`tab-btn ${activeTab === 'global' ? 'tab-active' : ''}`}
-          onClick={() => setActiveTab('global')}
-        >
-          Estatísticas globais
-        </button>
+        {tabs.map((tab) => (
+          <button
+            key={tab.id}
+            type="button"
+            data-testid={`tab-${tab.id}`}
+            className={`tab-btn ${activeTab === tab.id ? 'tab-active' : ''}`}
+            aria-current={activeTab === tab.id ? 'page' : undefined}
+            onClick={() => setActiveTab(tab.id)}
+          >
+            {tab.label}{' '}
+            <span className="tab-badge" data-testid={`tab-badge-${tab.id}`}>
+              {tab.count}
+            </span>
+          </button>
+        ))}
       </nav>
 
       {activeTab === 'queue' ? (
-        <main className="app-main">
+        <main className="app-main operational-grid">
           <Controls
             onAddPlayer={handleAddPlayer}
             onFormTeam={handleFormTeam}
             onScheduleNext={handleScheduleNext}
-            onExport={handleExport}
-            onImport={handleImport}
-            onExportPlayers={handleExportPlayers}
-            onImportPlayers={handleImportPlayers}
-            onRegisterPelada={handleRegisterPelada}
-            loginOpen={loginOpen}
-            loginError={loginError}
-            cloudEmail={cloudEmail}
-            onCloudSignIn={handleCloudSignIn}
-            onCloudSignOut={handleCloudSignOut}
-            onClearLocalCache={handleClearLocalCache}
             onRunMaintenance={handleRunMaintenance}
             activeRoundId={activeRoundId}
+            matchPhase={phase}
+            formTeamsReady={linePlayersWithoutTeam >= teamSize}
+            hasScheduledMatch={timerMatchOptions.length > 0}
             teamSize={teamSize}
             onTeamSizeChange={setTeamSize}
+          />
+          <MatchTimerStrip
+            activeRoundId={activeRoundId}
             timerMatchOptions={timerMatchOptions}
             timerTargetMatchId={timerTargetMatchId}
             onTimerMatchChange={handleTimerMatchPick}
@@ -1005,7 +1083,25 @@ export default function App() {
             onTimerStart={handleStartMatchCountdown}
             onTimerClear={handleClearMatchCountdown}
           />
-          <div className="center-column">
+          <div className={`area-match${matchAreaIdle ? ' is-idle' : ''}`}>
+            <MatchHistory
+              matches={matches}
+              teams={teams}
+              teamLabelById={teamLabelById}
+              matchScores={matchScores}
+              onEditStats={(m) => setStatsModalMatch(m)}
+              onEditScheduledMatch={(m) => setEditMatch(m)}
+              onDeleteMatch={handleDeleteMatch}
+              players={players}
+              onQuickGoal={handleQuickGoal}
+              onRemoveQuickGoal={handleRemoveQuickGoal}
+              onFinalizeResult={(match, result) => {
+                if (result === 'draw') handleRequestDraw(match);
+                else handleFinalizeScheduled(match.id, result);
+              }}
+            />
+          </div>
+          <div className="area-queue">
             <div
               className="panel unavailable-summary"
               data-testid="unavailable-summary"
@@ -1042,19 +1138,6 @@ export default function App() {
                 </span>
               </p>
             </div>
-            <MatchHistory
-              matches={matches}
-              teams={teams}
-              teamLabelById={teamLabelById}
-              matchScores={matchScores}
-              onEditStats={(m) => setStatsModalMatch(m)}
-              onEditScheduledMatch={(m) => setEditMatch(m)}
-              onDeleteMatch={handleDeleteMatch}
-              onFinalizeResult={(match, result) => {
-                if (result === 'draw') handleRequestDraw(match);
-                else handleFinalizeScheduled(match.id, result);
-              }}
-            />
             <QueueList
               players={players.filter((p) => !p.goalkeeperOnly)}
               onRemove={handleRemovePlayer}
@@ -1068,7 +1151,7 @@ export default function App() {
             />
             <GoalkeeperQueuePanel players={players} onDeletePlayer={handleGoalkeeperPanelDelete} />
           </div>
-          <div className="right-column">
+          <div className="area-teams">
             <div className="panel teams-panel teams-in-field-panel" data-testid="teams-in-field-panel">
               <h2>Times em campo ({teamsInField.length})</h2>
               {teamsInField.length === 0 ? (
@@ -1138,6 +1221,19 @@ export default function App() {
               />
             </div>
           </div>
+          <CloudPanel
+            onExport={handleExport}
+            onImport={handleImport}
+            onExportPlayers={handleExportPlayers}
+            onImportPlayers={handleImportPlayers}
+            onRegisterPelada={handleRegisterPelada}
+            loginOpen={loginOpen}
+            loginError={loginError}
+            cloudEmail={cloudEmail}
+            onCloudSignIn={handleCloudSignIn}
+            onCloudSignOut={handleCloudSignOut}
+            onClearLocalCache={handleClearLocalCache}
+          />
         </main>
       ) : activeTab === 'round' ? (
         <main className="app-main-stats">
@@ -1147,6 +1243,10 @@ export default function App() {
         <main className="app-main-stats">
           <PlayerStats players={playersForGlobalStats} showWinDrawLoss />
         </main>
+      )}
+
+      {activeTab === 'queue' && (
+        <MobileQuickAdd onAddPlayer={handleAddPlayer} disabled={!activeRoundId} />
       )}
 
       {statsModalMatch && activeRoundId && (
